@@ -18,6 +18,10 @@ public class IntentParserTest {
 
     @Test public void commandTable() {
         check("Hey Swara, play Kaavaalaa.", Type.PLAY_ANY, "kaavaalaa", false);
+        check("Hey Svara, play कजरा रे", Type.PLAY_ANY, "कजरा रे", false);
+        check("कजरा रे बजाओ", Type.PLAY_ANY, "कजरा रे", false);
+        check("பிளே காவாலா", Type.PLAY_ANY, "காவாலா", false);
+        check("Hey Swa Ra, play காவாலா", Type.PLAY_ANY, "காவாலா", false);
         check("play rahman songs", Type.PLAY_ARTIST, "rahman", true);
         check("songs by A R Rahman", Type.PLAY_ARTIST, "a r rahman", false);
         check("can you please play roja movie songs", Type.PLAY_ALBUM, "roja", false);

@@ -97,7 +97,7 @@ public final class VoiceUiCoordinator implements VoiceSessionController.Listener
     }
 
     private static final String TAG = "SwaraVoice";
-    private static final String PREFS = "swara_voice";
+    private static final String[] SPEECH_LANGUAGES = {"", "en-IN", "hi-IN", "ta-IN", "te-IN", "kn-IN", "ml-IN"};
     private static final String KEY_ASKED_MIC = "asked_mic_permission";
 
     private final AppCompatActivity activity;
@@ -140,21 +140,39 @@ public final class VoiceUiCoordinator implements VoiceSessionController.Listener
         this.activity = activity;
         this.playback = playback;
         this.permissionLauncher = permissionLauncher;
-        this.prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        this.prefs = activity.getSharedPreferences(VoiceModels.PREFERENCES, Context.MODE_PRIVATE);
         this.models = VoiceModels.get(activity);
         this.mic = new MicSource(activity);
         if (BuildConfig.DEBUG) com.psthetech.swara.voice.debug.VoiceDiag.init(activity.getCacheDir());
         this.voice = new SystemTtsVoice(activity);
         this.executor = new VoiceCommandExecutor(new ViewModelVoicePlayback(playback), new Random());
-        refreshMicVisibility();
     }
 
     // --- public API ---
 
     public LiveData<SheetModel> sheet() { return sheet; }
 
-    /** False once the voice models failed to load; the mic buttons hide. */
+    /** Visibility of the voice action. A failed language keeps the action available for recovery. */
     public LiveData<Boolean> micVisible() { return micVisible; }
+
+    @MainThread
+    public void chooseSpeechLanguage() {
+        String language = prefs.getString(VoiceModels.SPEECH_LANGUAGE, "");
+        int selected = java.util.Arrays.asList(SPEECH_LANGUAGES).indexOf(language);
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(activity)
+                .setTitle(R.string.voice_language)
+                .setSingleChoiceItems(R.array.voice_languages, selected, (dialog, index) -> {
+                    String chosen = SPEECH_LANGUAGES[index];
+                    if (!chosen.equals(language)) {
+                        pendingStart = false;
+                        if (controller != null) controller.cancel();
+                        models.release();
+                        prefs.edit().putString(VoiceModels.SPEECH_LANGUAGE, chosen).apply();
+                    }
+                    dialog.dismiss();
+                })
+                .setNegativeButton(R.string.cancel, null).show();
+    }
 
     /** The user tapped a mic button. */
     @MainThread
@@ -264,11 +282,6 @@ public final class VoiceUiCoordinator implements VoiceSessionController.Listener
             }
         }
         sheet.setValue(SheetModel.of(SheetModel.Mode.HIDDEN));
-    }
-
-    @MainThread
-    public void onResume() {
-        refreshMicVisibility();
     }
 
     @MainThread
@@ -405,7 +418,6 @@ public final class VoiceUiCoordinator implements VoiceSessionController.Listener
             return;
         }
         if (models.failed()) {
-            refreshMicVisibility();
             showMessage(activity.getString(R.string.voice_unavailable));
             return;
         }
@@ -414,7 +426,6 @@ public final class VoiceUiCoordinator implements VoiceSessionController.Listener
         showSheet();
         models.loadAsync(() -> {
             if (destroyed) return;
-            refreshMicVisibility();
             boolean go = pendingStart;
             pendingStart = false;
             if (!go) return;
@@ -428,10 +439,6 @@ public final class VoiceUiCoordinator implements VoiceSessionController.Listener
 
     private void startSession() {
         VoiceSessionController c = ensureController();
-        if (c == null) {
-            showMessage(activity.getString(R.string.voice_unavailable));
-            return;
-        }
         typedChoicesPending = false;
         if (!mic.start(micListener)) {
             showMessage(VoiceReplies.micBusy());
@@ -466,11 +473,16 @@ public final class VoiceUiCoordinator implements VoiceSessionController.Listener
         }
     };
 
-    @Nullable
     private VoiceSessionController ensureController() {
         if (controller != null) return controller;
-        final SpeechToText stt = models.stt();
-        if (stt == null) return null;
+        SpeechToText stt = new SpeechToText() {
+            @Override public String transcribe(float[] audio) throws Exception {
+                SpeechToText loaded = models.stt();
+                if (loaded == null) throw new IllegalStateException("Speech model unavailable");
+                return loaded.transcribe(audio);
+            }
+            @Override public void close() { }
+        };
         VoiceSessionController.Deps deps = new VoiceSessionController.Deps(
                 stt,
                 executor,
@@ -556,11 +568,6 @@ public final class VoiceUiCoordinator implements VoiceSessionController.Listener
     }
 
     // --- helpers ---
-
-    private void refreshMicVisibility() {
-        boolean visible = !models.failed();
-        if (!Boolean.valueOf(visible).equals(micVisible.getValue())) micVisible.setValue(visible);
-    }
 
     private void showMessage(String text) {
         publish(new SheetModel(SheetModel.Mode.MESSAGE, 0f, null, text, null));

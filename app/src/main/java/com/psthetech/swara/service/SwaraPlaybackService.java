@@ -64,6 +64,12 @@ import com.psthetech.swara.widget.SwaraWidgetUpdater;
 public class SwaraPlaybackService extends MediaSessionService {
 
     private static final String TAG = "SwaraPlaybackService";
+    public static final String COMMAND_PLAY_SHARED_TRACK = "com.psthetech.swara.PLAY_SHARED_TRACK";
+    public static final String EXTRA_SHARED_FILE = "shared_file";
+    public static final String EXTRA_SHARED_TITLE = "shared_title";
+    public static final String EXTRA_SHARED_POSITION = "shared_position";
+    private android.net.Uri sharedTrackUri;
+    private long nextSharedTrackId = -2;
 
     /** Custom session command toggling real-time Korokae vocal removal. */
     public static final String COMMAND_SET_KOROKAE = "com.psthetech.swara.SET_KOROKAE";
@@ -188,7 +194,10 @@ public class SwaraPlaybackService extends MediaSessionService {
             }
         };
 
+        var dataSource = new androidx.media3.datasource.DefaultDataSource.Factory(this,
+                com.psthetech.swara.ui.sharing.SharedAudioDataSource::new);
         player = new ExoPlayer.Builder(this, renderersFactory)
+                .setMediaSourceFactory(new androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSource))
                 .setAudioAttributes(audioAttributes, /* handleAudioFocus */ true)
                 .setHandleAudioBecomingNoisy(true)
                 .build();
@@ -305,8 +314,10 @@ public class SwaraPlaybackService extends MediaSessionService {
                             autoTransition, sameItemRestarted);
                     recordListenEvent(oldPosition.mediaItem, type, oldPosition.positionMs);
                     if (left != null) {
-                        listenTracker.onLeaveItem(left.getId(), type);
-                        vibeController.onItemLeft(left.getId(), type);
+                        if (left.getId() > 0) {
+                            listenTracker.onLeaveItem(left.getId(), type);
+                            vibeController.onItemLeft(left.getId(), type);
+                        }
                     }
                 }
                 // Seeks (in-app, notification or widget) re-base the widget seekbar + timers
@@ -401,14 +412,14 @@ public class SwaraPlaybackService extends MediaSessionService {
 
     private void recordPlay(@Nullable MediaItem item, long positionMs) {
         Song song = MediaItemFactory.toSong(item);
-        if (song != null && historyRepository != null) {
+        if (song != null && song.getId() > 0 && historyRepository != null) {
             historyRepository.maybeRecordPlay(song, positionMs);
         }
     }
 
     private void recordListenEvent(@Nullable MediaItem item, int type, long positionMs) {
         final Song song = MediaItemFactory.toSong(item);
-        if (song == null) return;
+        if (song == null || song.getId() <= 0) return;
         final long now = System.currentTimeMillis();
         final int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
         final long songId = song.getId();
@@ -463,6 +474,7 @@ public class SwaraPlaybackService extends MediaSessionService {
 
     private void saveState() {
         if (player == null || playbackStateStore == null) return;
+        if (songIdOf(player.getCurrentMediaItem()) < -1) return;
         int count = player.getMediaItemCount();
         long[] ids = new long[count];
         for (int i = 0; i < count; i++) {
@@ -557,6 +569,7 @@ public class SwaraPlaybackService extends MediaSessionService {
             player.release();
             player = null;
         }
+        com.psthetech.swara.ui.sharing.SharedAudioDataSource.release(sharedTrackUri);
         super.onDestroy();
     }
 
@@ -627,6 +640,32 @@ public class SwaraPlaybackService extends MediaSessionService {
      * Custom MediaSession.Callback — handles commands from the notification and external controllers.
      * ExoPlayer already handles most commands automatically via MediaSession integration.
      */
+    private SessionResult playSharedTrack(Bundle args) {
+        String path = args.getString(EXTRA_SHARED_FILE);
+        String title = args.getString(EXTRA_SHARED_TITLE);
+        if (path == null || title == null) {
+            return new SessionResult(androidx.media3.session.SessionError.ERROR_BAD_VALUE);
+        }
+        android.net.Uri uri = android.net.Uri.parse(path);
+        if (com.psthetech.swara.ui.sharing.SharedAudioDataSource.lookup(uri) == null) {
+            return new SessionResult(androidx.media3.session.SessionError.ERROR_BAD_VALUE);
+        }
+        MediaItem item = new MediaItem.Builder().setUri(uri)
+                .setRequestMetadata(new MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
+                .setMediaId(Long.toString(nextSharedTrackId--))
+                .setMediaMetadata(new androidx.media3.common.MediaMetadata.Builder()
+                        .setTitle(title).setArtist(getString(com.psthetech.swara.R.string.lan_pc_library)).build())
+                .build();
+        android.net.Uri previous = sharedTrackUri;
+        sharedTrackUri = uri;
+        vibeController.setEnabled(false);
+        player.setMediaItem(item, Math.max(0, args.getLong(EXTRA_SHARED_POSITION)));
+        player.prepare();
+        player.play();
+        if (!uri.equals(previous)) com.psthetech.swara.ui.sharing.SharedAudioDataSource.release(previous);
+        return new SessionResult(SessionResult.RESULT_SUCCESS);
+    }
+
     private class CustomCallback implements MediaSession.Callback {
 
         @Override
@@ -634,7 +673,7 @@ public class SwaraPlaybackService extends MediaSessionService {
         public MediaSession.ConnectionResult onConnect(
                 @NonNull MediaSession session,
                 @NonNull MediaSession.ControllerInfo controller) {
-            SessionCommands commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+            SessionCommands.Builder commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
                     .buildUpon()
                     .add(new SessionCommand(COMMAND_SET_KOROKAE, Bundle.EMPTY))
                     .add(new SessionCommand(COMMAND_TOGGLE_KOROKAE, Bundle.EMPTY))
@@ -643,10 +682,12 @@ public class SwaraPlaybackService extends MediaSessionService {
                     .add(new SessionCommand(COMMAND_VOICE_QUEUE, Bundle.EMPTY))
                     .add(new SessionCommand(COMMAND_VOICE_DUCK, Bundle.EMPTY))
                     .add(new SessionCommand(COMMAND_VOICE_UNDUCK, Bundle.EMPTY))
-                    .add(new SessionCommand(COMMAND_TOGGLE_VIBE, Bundle.EMPTY))
-                    .build();
+                    .add(new SessionCommand(COMMAND_TOGGLE_VIBE, Bundle.EMPTY));
+            if (getPackageName().equals(controller.getPackageName())) {
+                commands.add(new SessionCommand(COMMAND_PLAY_SHARED_TRACK, Bundle.EMPTY));
+            }
             return new MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                    .setAvailableSessionCommands(commands)
+                    .setAvailableSessionCommands(commands.build())
                     .setSessionExtras(buildKorokaeExtras())
                     .build();
         }
@@ -658,6 +699,11 @@ public class SwaraPlaybackService extends MediaSessionService {
                 @NonNull MediaSession.ControllerInfo controller,
                 @NonNull SessionCommand customCommand,
                 @NonNull Bundle args) {
+            if (COMMAND_PLAY_SHARED_TRACK.equals(customCommand.customAction)) {
+                return Futures.immediateFuture(getPackageName().equals(controller.getPackageName())
+                        ? playSharedTrack(args)
+                        : new SessionResult(androidx.media3.session.SessionError.ERROR_PERMISSION_DENIED));
+            }
             if (COMMAND_SET_KOROKAE.equals(customCommand.customAction)) {
                 boolean enable = args.getBoolean(EXTRA_KOROKAE_ENABLED, false);
                 korokaeProcessor.setEnabled(enable);
@@ -724,7 +770,7 @@ public class SwaraPlaybackService extends MediaSessionService {
             }
             if (COMMAND_TOGGLE_FAVORITE.equals(customCommand.customAction)) {
                 Song song = currentSong();
-                if (song == null) {
+                if (song == null || song.getId() <= 0) {
                     return Futures.immediateFuture(new SessionResult(androidx.media3.session.SessionError.ERROR_BAD_VALUE));
                 }
                 // Optimistic flip so the widget heart responds instantly; Room observer confirms.

@@ -1,21 +1,26 @@
 # Offline privacy
 
-Swara is meant to work without a network connection. Android libraries can still add permissions and
-startup components to an app through manifest merging. ONNX Runtime 1.31.1 added two things this way:
+Local playback and voice commands run offline. Optional cross-platform sharing uses an encrypted
+connection between paired devices over local Wi-Fi or a phone hotspot. The Android
+`INTERNET` permission allows the IP sockets used by this feature. A router with an internet
+connection, mobile data, and a cloud service are unnecessary for local sharing.
 
-- the `android.permission.INTERNET` permission
-- `ai.onnxruntime.TelemetryInitializer`, a startup component for Microsoft telemetry
+Android libraries can add permissions and startup components through manifest merging. ONNX Runtime
+previously added the internet permission and a startup component for Microsoft telemetry. Swara now
+declares the socket permission itself for local sharing and keeps the telemetry safeguards below.
 
 ## Safeguards
 
 | Safeguard | Where |
 | --- | --- |
-| Remove the permission and the component from the merged manifest | `app/src/main/AndroidManifest.xml` |
+| Remove the ONNX Runtime telemetry provider and the unused `ACCESS_NETWORK_STATE` permission | `app/src/main/AndroidManifest.xml` |
 | Set `ORT_DISABLE_TELEMETRY=1` before any ONNX Runtime code runs | `SwaraApplication.attachBaseContext` |
 | Fail the build on an unapproved permission or any `ai.onnxruntime.` component | `verifyMergedManifests` Gradle task, also run in CI |
-| Check the installed app on a device | `OfflinePrivacyTest` instrumented test |
+| Check the installed app's permissions and telemetry settings | `OfflinePrivacyTest` instrumented test |
 
 ## Android 10: restart after updating
+
+This historical check applied to the previous build that removed the socket permission.
 
 **What happens:** after updating from a version that had the internet permission, the app on
 Android 10 can still open network connections until the device restarts. The updated app no longer
@@ -42,10 +47,3 @@ This check has not been run on a release build.
 **What this does not show:** these tests check whether the app could connect at the times tested.
 They are not a claim that the app makes no network calls, and they do not show whether any earlier
 version sent telemetry data.
-
-## If a feature needs the internet later
-
-Adding the permission back removes one safeguard on every Android version. Removing the ONNX
-Runtime component and setting the opt-out then become the main protections. Update the allowed
-permission list in `app/build.gradle` and the internet checks in `OfflinePrivacyTest` in the same
-change.

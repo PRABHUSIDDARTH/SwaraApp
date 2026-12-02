@@ -2,20 +2,16 @@ package com.psthetech.swara;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.fail;
 
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ProviderInfo;
-import android.system.ErrnoException;
 import android.system.Os;
-import android.system.OsConstants;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import java.io.FileDescriptor;
 import java.util.Arrays;
 
 import org.junit.Test;
@@ -40,22 +36,12 @@ public class OfflinePrivacyTest {
     }
 
     @Test
-    public void internetPermissionIsNotRequested() throws Exception {
+    public void localLibrarySharingCanOpenSocketsWithoutNetworkStatePermission() throws Exception {
         PackageInfo info = app.getPackageManager()
                 .getPackageInfo(app.getPackageName(), PackageManager.GET_PERMISSIONS);
-        assertFalse(Arrays.toString(info.requestedPermissions),
-                Arrays.asList(info.requestedPermissions).contains("android.permission.INTERNET"));
-    }
-
-    @Test
-    public void systemRefusesInternetSockets() throws Exception {
-        try {
-            FileDescriptor fd = Os.socket(OsConstants.AF_INET, OsConstants.SOCK_STREAM, 0);
-            Os.close(fd);
-            fail("the app process could open an internet socket");
-        } catch (ErrnoException e) {
-            if (e.errno != OsConstants.EPERM && e.errno != OsConstants.EACCES) throw e;
-        }
+        assertEquals(PackageManager.PERMISSION_GRANTED,
+                app.checkSelfPermission(android.Manifest.permission.INTERNET));
+        assertFalse(Arrays.asList(info.requestedPermissions).contains("android.permission.ACCESS_NETWORK_STATE"));
     }
 
     @Test

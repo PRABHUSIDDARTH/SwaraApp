@@ -42,6 +42,7 @@ android {
     }
 
     sourceSets {
+        main.java.srcDirs += files('../shared/src/main/java')
         androidTest.assets.srcDirs += files("$projectDir/schemas")
     }
 
@@ -86,10 +87,13 @@ android {
 // final merged manifest of every variant. A new permission fails the build until it is reviewed
 // and added here.
 def allowedPermissions = [
+        'android.permission.INTERNET', // User-enabled encrypted local library sharing
         'android.permission.READ_MEDIA_AUDIO',
         'android.permission.READ_EXTERNAL_STORAGE',
         'android.permission.FOREGROUND_SERVICE',
         'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+        'android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE',
+        'android.permission.CHANGE_NETWORK_STATE',
         'android.permission.POST_NOTIFICATIONS',
         'android.permission.RECORD_AUDIO',
         'android.permission.WAKE_LOCK',
@@ -188,6 +192,7 @@ dependencies {
 
     // Korokae v2: ONNX Runtime (MIT) executes our own vocal-removal model on device
     implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.31.1'
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.80'
 
     // Media3 / ExoPlayer
     implementation libs.media3.exoplayer

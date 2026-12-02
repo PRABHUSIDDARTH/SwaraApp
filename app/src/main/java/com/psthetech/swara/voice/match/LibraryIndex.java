@@ -8,6 +8,7 @@ import com.psthetech.swara.util.ArtistIdentityHelper;
 import com.psthetech.swara.util.ArtistNameTokens;
 import com.psthetech.swara.util.MetadataNormalization;
 import com.psthetech.swara.util.TagNoise;
+import com.psthetech.swara.voice.intent.IntentParser;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -29,8 +30,7 @@ public final class LibraryIndex {
         final String key;
         final String display;
         final String detail;
-        /** Display name as the scorer sees it (album noise stripped), for exact-title comparison. */
-        final String compareName;
+        final String normalizedName;
         final String fullKey;
         final List<String> tokens;
         final List<Song> songs;
@@ -45,7 +45,8 @@ public final class LibraryIndex {
             this.key = key;
             this.display = display;
             this.detail = detail;
-            this.compareName = kind == MatchKind.ALBUM ? TagNoise.stripAlbumNoise(display) : display;
+            this.normalizedName = IntentParser.normalize(
+                    kind == MatchKind.ALBUM ? TagNoise.stripAlbumNoise(display) : display);
             this.tokens = tokens;
             this.fullKey = String.join(" ", tokens);
             this.songs = songs;
@@ -131,7 +132,6 @@ public final class LibraryIndex {
             List<Song> songs = e.getValue();
             String name = songs.get(0).getAlbum();
             List<String> tokens = tokensOf(TagNoise.stripAlbumNoise(name));
-            if (tokens.isEmpty()) continue;
             entries.add(new Entry(MatchKind.ALBUM, String.valueOf(e.getKey()), name,
                     albumDetail(songs), tokens, songs, Collections.emptySet()));
         }
@@ -146,7 +146,6 @@ public final class LibraryIndex {
             }
             Set<String> initials = new LinkedHashSet<>();
             List<String> tokens = artistTokens(variants.keySet(), initials);
-            if (tokens.isEmpty()) continue;
             Entry entry = new Entry(MatchKind.ARTIST, e.getKey(), display,
                     e.getValue().size() + " songs", tokens, e.getValue(), initials);
             if (mergedKey != null) {

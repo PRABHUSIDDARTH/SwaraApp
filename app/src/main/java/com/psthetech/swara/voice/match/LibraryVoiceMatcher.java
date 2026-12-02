@@ -30,10 +30,10 @@ public final class LibraryVoiceMatcher {
                 && type != VoiceIntent.Type.PLAY_ALBUM) {
             return MatchResult.none();
         }
-        String qKey = PhoneticKey.of(intent.getQuery());
-        if (qKey.isEmpty()) return MatchResult.none();
+        String rawNorm = com.psthetech.swara.voice.intent.IntentParser.normalize(intent.getQuery());
+        if (rawNorm.isEmpty()) return MatchResult.none();
+        String qKey = PhoneticKey.of(rawNorm);
         String[] qTokens = qKey.split(" ");
-        String rawNorm = normalizeRaw(intent.getQuery());
 
         List<Candidate> scored;
         if (type == VoiceIntent.Type.PLAY_ARTIST) {
@@ -67,10 +67,6 @@ public final class LibraryVoiceMatcher {
         return new MatchResult(c, ranked);
     }
 
-    private static String normalizeRaw(String q) {
-        return q == null ? "" : q.toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ").trim();
-    }
-
     private static boolean firstLetterMatches(String qKey, LibraryIndex.Entry e) {
         String qj = PhoneticKey.joined(qKey);
         if (qj.isEmpty()) return false;
@@ -91,11 +87,12 @@ public final class LibraryVoiceMatcher {
         List<Candidate> scored = new ArrayList<>();
         for (LibraryIndex.Entry e : index.entries()) {
             if (only != null && e.kind != only) continue;
-            double score = score(qKey, qTokens, e);
+            boolean exact = rawNorm.equals(e.normalizedName);
+            double score = exact ? 1.0 : qKey.isEmpty() ? 0.0 : score(qKey, qTokens, e);
             if (score <= 0) continue;
             if (bonus) score = Math.min(1.0, score + CATEGORY_BONUS);
             if (score < HIGH_MIN && !firstLetterMatches(qKey, e)) score = Math.min(score, RANK_MIN - 0.01);
-            if (!rawNorm.isEmpty() && rawNorm.equals(normalizeRaw(e.compareName))) score += EXACT_TITLE_BONUS;
+            if (exact) score += EXACT_TITLE_BONUS;
             scored.add(new Candidate(e.kind, e.key, e.display, e.detail, score, e.songs));
         }
         Collections.sort(scored, (a, b) -> {

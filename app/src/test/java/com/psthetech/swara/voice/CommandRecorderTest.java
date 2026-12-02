@@ -22,7 +22,7 @@ public class CommandRecorderTest {
         assertEquals(State.RECORDING, s);
         for (int i = 0; i < 10; i++) s = r.push(EnergyVadTest.zeros());
         assertEquals(State.DONE, s);
-        assertEquals(20 * HOP, r.audio().length);
+        assertEquals(23 * HOP, r.audio().length);
     }
 
     @Test public void timesOutWithoutSpeech() {

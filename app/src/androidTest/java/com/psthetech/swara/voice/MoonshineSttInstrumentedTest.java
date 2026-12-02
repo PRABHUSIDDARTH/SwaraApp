@@ -99,7 +99,7 @@ public class MoonshineSttInstrumentedTest {
     }
 
     /** 16 kHz mono 16-bit PCM WAV from the test APK's assets, as floats in [-1, 1]. */
-    private static float[] readWav(String id) throws IOException {
+    static float[] readWav(String id) throws IOException {
         AssetManager assets = InstrumentationRegistry.getInstrumentation().getContext().getAssets();
         byte[] bytes;
         try (InputStream in = assets.open(CLIPS + id + ".wav")) {

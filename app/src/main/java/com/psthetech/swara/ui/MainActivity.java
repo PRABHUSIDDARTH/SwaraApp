@@ -433,7 +433,6 @@ public class MainActivity extends AppCompatActivity
             com.psthetech.swara.vibe.android.MoodAnalysisWorker.enqueueNow(this);
         }
         hadAudioPermission = has;
-        if (voiceCoordinator != null) voiceCoordinator.onResume();
     }
 
     @Override

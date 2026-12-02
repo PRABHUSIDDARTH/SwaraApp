@@ -15,11 +15,12 @@
 
 ## Overview
 
-Swara plays the music already on your device. It needs no account and is designed to work without a network connection. The repository contains the Android app and its vocal-removal model:
+Swara plays the music already on your device without an account or an internet connection. Optional cross-platform access lets devices you authorize browse and play shared songs over local Wi-Fi. The repository contains the Android app, a desktop app, and the vocal-removal model:
 
 | Component | Path | Stack |
 | --- | --- | --- |
 | Android app | [`app/`](app) | Java (no Kotlin), Jetpack Media3, Room, Navigation, Glide |
+| Desktop app | [`desktop/`](desktop) | Java 17, Swing, mpv, FFmpeg, ONNX Runtime |
 | Korokae model | [`ml/korokae/`](ml/korokae) | PyTorch training and export of the on-device vocal-removal network |
 
 ## Features
@@ -99,6 +100,18 @@ cd SwaraApp
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+### Linux and Windows
+
+Install a JDK 17 or newer with `keytool` and add `mpv` and `ffmpeg` to PATH. Run `./gradlew :desktop:run` on Linux or `gradlew.bat :desktop:run` on Windows. `:desktop:installDist` generates launch scripts under `desktop/build/install/desktop/bin/`.
+
+For testers, run `./gradlew :desktop:distZip` (or `gradlew.bat :desktop:distZip` on Windows) and share `desktop/build/distributions/desktop.zip`. Extract the whole ZIP, then run `desktop/bin/desktop` on Linux or `desktop\bin\desktop.bat` on Windows. Testers need the same Java, mpv, and FFmpeg prerequisites. Use a matching Android build when testing cross-platform playback.
+
+- Open a music folder and double-click a track to play it. The desktop player includes search, favorites, playlists, a playback queue, shuffle and repeat, an equalizer, a sleep timer, and Korokae vocal reduction. Select **Vibe** to queue songs that sound similar to the current or selected track.
+- Connect both devices to the same local Wi-Fi network or a hotspot you have already started. On Android, open **Settings → Cross-platform access**. On either device, start sharing, pick its local IP address, and enter the displayed IP address and eight-digit pairing code in the other device’s **Browse phone library** or **Browse PC library** action. The session remains available until sharing stops. After five failed attempts, restart sharing to generate a new code. Android sharing runs in the background until you select **Stop sharing** in the sharing notification or in Cross-platform access. Local playback on either device is independent of sharing.
+- Choose a remote track to stream it as it arrives. Seek works when the source reports the audio size. Desktop Korokae still prepares a temporary audio file before playing. Android can also ask the PC to find similar songs in its shared library. Use **Output** on desktop or the Android volume output picker to play a shared song on its source device. To send a song stored on the current device, keep sharing enabled on both devices and pair with the destination. The local Wi-Fi mode operates without a cloud service or internet connection.
+
+On desktop, click **Hey Swara** to give a voice command and right-click it to choose a speech language. For Android voice, **Settings → Voice recognition language** selects bundled Moonshine English or bundled Whisper for Indian English, Hindi, Tamil, Telugu, Kannada, or Malayalam. Both use on-device ONNX inference on supported Android versions and do not need a system language pack. Start a command by tapping the microphone.
+
 ## Testing and CI
 
 | Workflow | Runner | Steps |
@@ -129,7 +142,7 @@ SwaraApp/
 | `POST_NOTIFICATIONS` | Show the media notification, and one notice when a new Wrapped recap is ready, on Android 13 and later |
 | `WAKE_LOCK` | Keep playback going while the screen is off |
 
-Swara does not request the internet permission, and the build fails if a library adds it. See [Offline privacy](docs/offline-privacy.md), including the Android 10 note: restart your phone after updating. Changes are listed in the [release notes](docs/release-notes.md).
+Local file playback requires no network. Android uses the `INTERNET` socket permission for opt-in local Wi-Fi or hotspot sharing. See [Offline privacy](docs/offline-privacy.md) and the [release notes](docs/release-notes.md).
 
 ## Contributing
 

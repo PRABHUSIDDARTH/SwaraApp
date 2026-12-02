@@ -227,6 +227,24 @@
 
             </com.google.android.material.card.MaterialCardView>
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnLanSharing"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/dp_16"
+                android:layout_marginBottom="@dimen/dp_24"
+                android:text="@string/lan_title" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnVoiceLanguage"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/dp_16"
+                android:layout_marginBottom="@dimen/dp_24"
+                android:text="@string/voice_language" />
+
             <!-- Section 4: Listening history -->
             <TextView
                 android:id="@+id/tvHistoryHeader"

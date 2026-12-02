@@ -481,7 +481,7 @@
     <string name="voice_hint">Say \"play\" and a song, artist or movie, or \"pause\".</string>
     <string name="voice_yes">Yes</string>
     <string name="voice_permission_title">Microphone access</string>
-    <string name="voice_permission_rationale">Swara listens only when you tap this or say \'Hey Swara\', and nothing leaves your phone.</string>
+    <string name="voice_permission_rationale">Tap the microphone to give a voice command. Speech is processed on your phone.</string>
     <string name="voice_permission_settings">Microphone access is off for Swara. To use voice commands, open Settings → Permissions → Microphone and choose Allow.</string>
     <string name="voice_permission_allow">Allow microphone</string>
     <string name="voice_unavailable">Voice commands aren\'t available on this device.</string>
@@ -499,4 +499,40 @@
     <string name="artist_picker_title">Merge with…</string>
     <string name="artist_picker_search_hint">Search artists</string>
     <string name="artist_picker_row_cd">%1$s, %2$d songs. Merge into this artist.</string>
+    <string name="voice_language">Voice recognition language</string>
+    <string-array name="voice_languages">
+        <item>English (bundled)</item>
+        <item>English (India)</item>
+        <item>Hindi</item>
+        <item>Tamil</item>
+        <item>Telugu</item>
+        <item>Kannada</item>
+        <item>Malayalam</item>
+    </string-array>
+    <string name="lan_title">Cross-platform access</string>
+    <string name="lan_description">Browse a PC library or share this phone’s music over local Wi-Fi.</string>
+    <string name="lan_share_phone">Share phone library</string>
+    <string name="lan_play_on_pc">Play on paired PC</string>
+    <string name="lan_output_started">Playback moved to the paired PC.</string>
+    <string name="lan_output_failed">Could not play on the paired PC. Check that sharing is still on.</string>
+    <string name="lan_pc_library">PC library</string>
+    <string name="lan_pair_again">Pair again</string>
+    <string name="lan_browse_pc">Browse PC library</string>
+    <string name="lan_join_network">Join a local Wi-Fi network first.</string>
+    <string name="lan_address">Choose this phone’s LAN address</string>
+    <string name="lan_loading">Connecting or loading tracks…</string>
+    <string name="lan_stop_sharing">Stop sharing</string>
+    <string name="lan_notification">Swara library sharing is on</string>
+    <string name="lan_show_code">Pairing details</string>
+    <string name="lan_pair_details">IP address: %1$s\nPairing code: %2$s</string>
+    <string name="lan_sharing">Available to paired devices while you use Swara or other apps.</string>
+    <string name="lan_address_hint">IP address shown on the PC</string>
+    <string name="lan_code_hint">8-digit pairing code</string>
+    <string name="lan_connect">Connect</string>
+    <string name="lan_no_tracks">The PC has no shared tracks.</string>
+    <string name="lan_play">Play</string>
+    <string name="lan_find_similar">Find similar songs</string>
+    <string name="lan_analyzing">Analyzing songs on the PC…</string>
+    <string name="lan_no_recommendations">The PC found no similar songs.</string>
+    <string name="lan_error">Could not access the library or play the track. Check the IP address, pairing code, and local connection.</string>
 </resources>

@@ -318,7 +318,7 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
         btnRepeat.setOnClickListener(v -> playbackViewModel.toggleRepeatMode());
 
         btnFavorite.setOnClickListener(v -> {
-            if (currentSong != null) {
+            if (currentSong != null && currentSong.getId() > 0) {
                 boolean wasFavorite = Boolean.TRUE.equals(favoritesViewModel.isFavorite(currentSong.getId()).getValue());
                 favoritesViewModel.toggleFavorite(currentSong);
                 com.psthetech.swara.ui.theme.DesignTokens tokens =
