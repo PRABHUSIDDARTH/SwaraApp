@@ -1,7 +1,5 @@
 package com.psthetech.swara.vibe.dsp;
 
-import androidx.annotation.Nullable;
-
 /** Extracts tempo, onset rate, brightness and major/minor tendency from mono PCM. */
 public final class FeatureExtractor {
     private static final int FRAME = 2048;
@@ -13,7 +11,6 @@ public final class FeatureExtractor {
 
     private FeatureExtractor() {}
 
-    @Nullable
     public static AudioFeatures extract(float[] mono, int sampleRate) {
         if (mono == null || sampleRate <= 0 || mono.length < MIN_SECONDS * sampleRate) return null;
         int n = mono.length;

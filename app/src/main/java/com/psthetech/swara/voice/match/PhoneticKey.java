@@ -1,6 +1,8 @@
 package com.psthetech.swara.voice.match;
 
+import android.os.Build;
 import androidx.annotation.NonNull;
+import androidx.annotation.RequiresApi;
 import androidx.annotation.Nullable;
 
 import java.text.Normalizer;
@@ -9,7 +11,7 @@ import java.util.regex.Pattern;
 
 /**
  * Sound-alike key for matching spoken names against transliterated library tags.
- * Pure Java; never returns null ("" for null/blank input).
+ * Never returns null ("" for null/blank input).
  */
 public final class PhoneticKey {
 
@@ -28,6 +30,9 @@ public final class PhoneticKey {
     @NonNull
     public static String of(@Nullable String input) {
         if (input == null) return "";
+        if (Build.VERSION.SDK_INT >= 29 && input.codePoints().anyMatch(cp -> cp >= 0x0900 && cp <= 0x0DFF)) {
+            input = IndicTransliteration.toLatin(input);
+        }
         String s = Normalizer.normalize(input, Normalizer.Form.NFD);
         s = MARKS.matcher(s).replaceAll("");
         s = NON_ALPHA.matcher(s.toLowerCase(Locale.ROOT)).replaceAll("").trim();
@@ -46,6 +51,16 @@ public final class PhoneticKey {
     @NonNull
     public static String joined(@Nullable String key) {
         return key == null ? "" : key.replace(" ", "");
+    }
+
+    @RequiresApi(29)
+    private static final class IndicTransliteration {
+        private static final ThreadLocal<android.icu.text.Transliterator> LATIN =
+                ThreadLocal.withInitial(() -> android.icu.text.Transliterator.getInstance("Any-Latin"));
+
+        static String toLatin(String input) {
+            return LATIN.get().transliterate(input);
+        }
     }
 
     private static String keyWord(String w) {

@@ -8,6 +8,7 @@ import android.util.Log;
 import com.psthetech.swara.BuildConfig;
 import com.psthetech.swara.voice.stt.MoonshineStt;
 import com.psthetech.swara.voice.stt.SpeechToText;
+import com.psthetech.swara.voice.stt.WhisperStt;
 
 import ai.onnxruntime.OrtEnvironment;
 
@@ -29,6 +30,8 @@ import java.util.concurrent.Executors;
 public final class VoiceModels {
 
     private static final String TAG = "VoiceModels";
+    public static final String PREFERENCES = "swara_voice";
+    public static final String SPEECH_LANGUAGE = "speech_language";
     static final String MOONSHINE_DIR = "voice/moonshine";
 
     private static volatile VoiceModels instance;
@@ -42,7 +45,15 @@ public final class VoiceModels {
                     Context app = context.getApplicationContext();
                     Handler main = new Handler(Looper.getMainLooper());
                     instance = v = new VoiceModels(
-                            () -> new MoonshineStt(OrtEnvironment.getEnvironment(), app.getAssets(), MOONSHINE_DIR),
+                            () -> {
+                                String language = app.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+                                        .getString(SPEECH_LANGUAGE, "");
+                                OrtEnvironment env = OrtEnvironment.getEnvironment();
+                                return language.isEmpty()
+                                        ? new MoonshineStt(env, app.getAssets(), MOONSHINE_DIR)
+                                        : new WhisperStt(env, app.getAssets()::open, language,
+                                                value -> android.util.Base64.decode(value, android.util.Base64.DEFAULT));
+                            },
                             Executors.newSingleThreadExecutor(r -> {
                                 Thread t = new Thread(r, "voice-models");
                                 t.setPriority(Thread.MIN_PRIORITY);

@@ -1,19 +1,22 @@
 package com.psthetech.swara.voice.audio;
 
 import java.util.Arrays;
+import java.util.ArrayDeque;
 
 /**
- * Collects one spoken command from a stream of 80 ms frames. Frames before the first speech
- * frame are discarded; recording ends after 0.8 s of trailing silence or a 6 s cap.
+ * Collects one spoken command from a stream of 80 ms frames. Keeps a short pre-roll for quiet
+ * initial syllables; recording ends after 0.8 s of trailing silence or a 6 s cap.
  */
 public final class CommandRecorder {
     public enum State { WAITING, RECORDING, DONE, TIMEOUT }
 
     private static final int MAX_FRAMES = 75;      // 6 s at 80 ms
     private static final int SILENCE_FRAMES = 10;  // 0.8 s
+    private static final int PRE_ROLL_FRAMES = 3;  // 0.24 s
 
     private final EnergyVad vad;
     private final int sampleRate;
+    private final ArrayDeque<float[]> preRoll = new ArrayDeque<>(PRE_ROLL_FRAMES);
     private float[] buf = new float[0];
     private int len;
     private int framesRecorded;
@@ -35,10 +38,20 @@ public final class CommandRecorder {
         boolean speech = vad.isSpeech(frame);
         if (state == State.WAITING) {
             if (!speech) {
-                if (++waitedFrames >= MAX_FRAMES) state = State.TIMEOUT;
+                if (++waitedFrames >= MAX_FRAMES) {
+                    state = State.TIMEOUT;
+                    preRoll.clear();
+                } else {
+                    if (preRoll.size() == PRE_ROLL_FRAMES) preRoll.removeFirst();
+                    preRoll.addLast(frame.clone());
+                }
                 return state;
             }
             state = State.RECORDING;
+            while (!preRoll.isEmpty()) {
+                append(preRoll.removeFirst());
+                framesRecorded++;
+            }
         }
         append(frame);
         framesRecorded++;

@@ -21,3 +21,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "Swara"
 include ':app'
+
+include ':desktop'

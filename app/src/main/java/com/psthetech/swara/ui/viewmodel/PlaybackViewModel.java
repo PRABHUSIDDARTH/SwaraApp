@@ -259,6 +259,38 @@ public class PlaybackViewModel extends AndroidViewModel {
         if (queueManager != null) queueManager.addAllToQueue(songs);
     }
 
+    public void playSharedTrack(android.net.Uri uri, String title, java.util.function.Consumer<Boolean> done) {
+        if (controller == null) {
+            done.accept(false);
+            return;
+        }
+        android.os.Bundle args = new android.os.Bundle();
+        args.putString(SwaraPlaybackService.EXTRA_SHARED_FILE, uri.toString());
+        args.putString(SwaraPlaybackService.EXTRA_SHARED_TITLE, title);
+        var result = controller.sendCustomCommand(
+                new androidx.media3.session.SessionCommand(SwaraPlaybackService.COMMAND_PLAY_SHARED_TRACK,
+                        android.os.Bundle.EMPTY), args);
+        result.addListener(() -> {
+            boolean played = false;
+            try {
+                played = result.get().resultCode == androidx.media3.session.SessionResult.RESULT_SUCCESS;
+            } catch (ExecutionException | java.util.concurrent.CancellationException ignored) {
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            done.accept(played);
+        }, androidx.core.content.ContextCompat.getMainExecutor(getApplication()));
+    }
+
+    @Nullable public com.psthetech.swara.ui.sharing.SharedAudioDataSource.Track currentSharedTrack() {
+        if (controller == null) return null;
+        MediaItem item = controller.getCurrentMediaItem();
+        if (item == null) return null;
+        android.net.Uri uri = item.localConfiguration == null ? item.requestMetadata.mediaUri : item.localConfiguration.uri;
+        if (uri == null) uri = item.requestMetadata.mediaUri;
+        return com.psthetech.swara.ui.sharing.SharedAudioDataSource.lookup(uri);
+    }
+
     public void pause() {
         if (queueManager != null) queueManager.pause();
     }

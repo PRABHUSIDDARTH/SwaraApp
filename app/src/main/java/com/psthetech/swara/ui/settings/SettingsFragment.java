@@ -102,6 +102,17 @@ public class SettingsFragment extends Fragment {
             });
 
     @Nullable
+    private com.psthetech.swara.ui.sharing.LanSharingDialog lanSharing;
+
+    @Override
+    public void onStop() {
+        if (lanSharing != null) {
+            lanSharing.close();
+            lanSharing = null;
+        }
+        super.onStop();
+    }
+
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         return inflater.inflate(R.layout.fragment_settings, container, false);
@@ -124,6 +135,17 @@ public class SettingsFragment extends Fragment {
         rvColorThemes = view.findViewById(R.id.rvColorThemes);
 
         btnBack.setOnClickListener(v -> Navigation.findNavController(v).navigateUp());
+        view.findViewById(R.id.btnLanSharing).setOnClickListener(v -> {
+            var playback = new androidx.lifecycle.ViewModelProvider(requireActivity())
+                    .get(com.psthetech.swara.ui.viewmodel.PlaybackViewModel.class);
+            lanSharing = new com.psthetech.swara.ui.sharing.LanSharingDialog(requireContext(), playback);
+            lanSharing.show();
+        });
+
+        view.findViewById(R.id.btnVoiceLanguage).setOnClickListener(v -> {
+            var coordinator = com.psthetech.swara.ui.voice.VoiceUiCoordinator.from(this);
+            if (coordinator != null) coordinator.chooseSpeechLanguage();
+        });
 
         tvLibraryHeader = view.findViewById(R.id.tvLibraryHeader);
         cardLibraryContainer = view.findViewById(R.id.cardLibraryContainer);

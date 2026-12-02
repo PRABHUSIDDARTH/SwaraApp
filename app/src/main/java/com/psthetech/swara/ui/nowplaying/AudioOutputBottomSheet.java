@@ -97,6 +97,23 @@ public class AudioOutputBottomSheet extends BottomSheetDialogFragment {
             });
         }
 
+        var playback = new androidx.lifecycle.ViewModelProvider(requireActivity())
+                .get(com.psthetech.swara.ui.viewmodel.PlaybackViewModel.class);
+        View pairedOutput = view.findViewById(R.id.btnPairedPcOutput);
+        playback.getCurrentSong().observe(getViewLifecycleOwner(), song -> pairedOutput.setVisibility(
+                com.psthetech.swara.ui.sharing.LanSharingDialog.canPlayOnPc(playback) ? View.VISIBLE : View.GONE));
+        pairedOutput.setOnClickListener(v -> {
+            pairedOutput.setEnabled(false);
+            var context = requireContext().getApplicationContext();
+            com.psthetech.swara.ui.sharing.LanSharingDialog.playOnPc(playback, success -> {
+                if (!isAdded()) return;
+                pairedOutput.setEnabled(true);
+                Toast.makeText(context, success ? R.string.lan_output_started : R.string.lan_output_failed,
+                        Toast.LENGTH_SHORT).show();
+                if (success) dismiss();
+            });
+        });
+
         // Apply DesignTokens
         MorphismThemeManager.getInstance().getDesignTokens().observe(getViewLifecycleOwner(), tokens -> {
             if (tokens == null || getView() == null) return;

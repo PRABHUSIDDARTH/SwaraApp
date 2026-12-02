@@ -1,0 +1,41 @@
+plugins {
+    id 'application'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+application {
+    mainClass = 'com.psthetech.swara.desktop.SwaraDesktop'
+}
+
+sourceSets.main.java {
+    srcDir '../app/src/main/java'
+    include 'com/psthetech/swara/desktop/**', 'com/psthetech/swara/vibe/dsp/**', 'com/psthetech/swara/audio/EqPresets.java'
+}
+sourceSets.main.java.srcDir '../shared/src/main/java'
+sourceSets.main.java.include 'com/psthetech/swara/lan/**'
+
+dependencies {
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.80'
+    implementation 'org.json:json:20240303'
+    implementation 'com.microsoft.onnxruntime:onnxruntime:1.31.1'
+}
+
+sourceSets.main.java.include 'com/psthetech/swara/korokae/KorokaeEngine.java', 'com/psthetech/swara/korokae/KorokaeModel.java'
+sourceSets.main.java.include 'com/psthetech/swara/voice/intent/**',
+        'com/psthetech/swara/voice/audio/CommandRecorder.java', 'com/psthetech/swara/voice/audio/EnergyVad.java',
+        'com/psthetech/swara/voice/stt/SpeechToText.java', 'com/psthetech/swara/voice/stt/WhisperFeatures.java',
+        'com/psthetech/swara/voice/stt/WhisperStt.java'
+
+tasks.named('processResources') {
+    from('../app/src/main/assets/models') {
+        include 'korokae_v1.bin', 'MODEL_LICENSE.md'
+        into 'models'
+    }
+    from('../app/src/main/assets/voice/whisper') {
+        into 'voice/whisper'
+    }
+}

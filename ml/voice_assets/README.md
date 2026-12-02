@@ -123,3 +123,17 @@ clip=1272-135031-0004 audio=4.22s ms=909 OK "The king is flooded disgrace in you
 clip=1272-141231-0000 audio=4.65s ms=816 OK "A man said to the universe, Sir, I exist."
 clip=1272-128104-0008 audio=5.12s ms=1138 OK "As for etchings, there are of two kinds British and foreign."
 ```
+
+
+## Bundled multilingual speech recognition
+
+Whisper tiny runs on Swara’s existing ONNX Runtime and microphone path. It replaces Android’s optional system recognition packs for Indian English, Hindi, Tamil, Telugu, Kannada, and Malayalam. The app loads Moonshine for bundled English or Whisper for the selected language, one engine at a time.
+
+The quantized graphs and generation config come from [onnx-community/whisper-tiny](https://huggingface.co/onnx-community/whisper-tiny/tree/ff4177021cc41f7db950912b73ea4fdf7d01d8e7), commit `ff4177021cc41f7db950912b73ea4fdf7d01d8e7`. The vocabulary and MIT license are from [OpenAI Whisper v20250625](https://github.com/openai/whisper/tree/v20250625). These assets ship in `app/src/main/assets/voice/whisper/`.
+
+| Bundled file | Upstream file | SHA-256 |
+| --- | --- | --- |
+| `encoder.onnx` | `onnx/encoder_model_int8.onnx` | `03ff3c99ce804f79a42afd6212c9492eb75e55625926de66f8fc192e9567d336` |
+| `decoder.onnx` | `onnx/decoder_model_merged_int8.onnx` | `25e807a962b6349356d0ea5d0dfe530b7e5bf0e2a484aeca0359d03143faddd3` |
+| `generation_config.json` | `generation_config.json` | `f5c67e5a4f7102f8cb4d058bc95da276bbc19eeec997267c3bb0f25ef68facd1` |
+| `multilingual.tiktoken` | `whisper/assets/multilingual.tiktoken` | `b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126` |
