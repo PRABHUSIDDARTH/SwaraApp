@@ -22,7 +22,7 @@
     <!-- Wake lock — Media3 handles this internally when playing -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- Only the explicitly opened local library sharing screen uses IP sockets. -->
+    <!-- Opt-in cross-platform sharing uses IP sockets on the local network. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"
         tools:node="remove" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -58,8 +58,8 @@
         android:theme="@style/Theme.Swara">
 
         <!--
-            ONNX Runtime starts its Microsoft telemetry uploader from this provider as soon as
-            the app launches. Removed; SwaraApplication also opts out through the environment.
+            ONNX Runtime uses this provider to set up its Microsoft telemetry at app launch.
+            Removed; SwaraApplication also opts out through the environment.
         -->
         <provider
             android:name="ai.onnxruntime.TelemetryInitializer"

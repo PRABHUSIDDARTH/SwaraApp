@@ -116,7 +116,7 @@ On desktop, click **Hey Swara** to give a voice command and right-click it to ch
 
 | Workflow | Runner | Steps |
 | --- | --- | --- |
-| [`gradle.yml`](.github/workflows/gradle.yml) | Ubuntu, JDK 17 | Unit tests, debug APK, Android lint |
+| [`gradle.yml`](.github/workflows/gradle.yml) | Ubuntu, JDK 17 | Merged manifest privacy check, unit tests, debug APK, Android lint |
 
 The tests cover queue and shuffle logic, search, playlists and artwork resolution, theme contrast, widgets, seek math, and Korokae engine parity.
 
@@ -142,7 +142,7 @@ SwaraApp/
 | `POST_NOTIFICATIONS` | Show the media notification, and one notice when a new Wrapped recap is ready, on Android 13 and later |
 | `WAKE_LOCK` | Keep playback going while the screen is off |
 
-Local file playback requires no network. Android uses the `INTERNET` socket permission for opt-in local Wi-Fi sharing.
+Local file playback requires no network. Android uses the `INTERNET` socket permission for opt-in local Wi-Fi or hotspot sharing. See [Offline privacy](docs/offline-privacy.md) and the [release notes](docs/release-notes.md).
 
 ## Contributing
 
