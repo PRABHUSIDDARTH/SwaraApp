@@ -14,6 +14,7 @@ import com.psthetech.swara.lan.LanLibrary;
 import java.io.IOException;
 import java.util.List;
 
+@androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public final class LanSharingDialog {
     private final Context context;
     private final Context app;
