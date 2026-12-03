@@ -120,6 +120,36 @@ final class DesktopTheme {
         button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
     }
 
+    /** A dark drop-down that matches the buttons. */
+    static void combo(JComboBox<?> box) {
+        box.setUI(new javax.swing.plaf.basic.BasicComboBoxUI() {
+            @Override protected JButton createArrowButton() {
+                JButton arrow = new javax.swing.plaf.basic.BasicArrowButton(SwingConstants.SOUTH,
+                        PANEL, PANEL, TEXT, PANEL);
+                arrow.setBorder(new EmptyBorder(0, 0, 0, 0));
+                return arrow;
+            }
+
+            @Override public void paintCurrentValueBackground(Graphics g, Rectangle bounds, boolean focused) {
+                g.setColor(PANEL);
+                g.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
+            }
+        });
+        box.setBackground(PANEL);
+        box.setForeground(TEXT);
+        box.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(STROKE),
+                new EmptyBorder(px(5), px(8), px(5), px(6))));
+        box.setRenderer(new DefaultListCellRenderer() {
+            @Override public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                                    boolean selected, boolean focused) {
+                super.getListCellRendererComponent(list, value, index, selected, focused);
+                setBackground(selected && index >= 0 ? SELECTED : PANEL);
+                setForeground(TEXT);
+                return this;
+            }
+        });
+    }
+
     static void slider(JSlider slider) {
         slider.setOpaque(false);
         slider.setUI(new javax.swing.plaf.basic.BasicSliderUI(slider) {

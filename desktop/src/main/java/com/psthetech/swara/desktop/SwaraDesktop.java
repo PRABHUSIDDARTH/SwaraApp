@@ -80,6 +80,10 @@ public final class SwaraDesktop {
     private final DesktopTheme.Hero hero = new DesktopTheme.Hero();
     private final JPanel playlistLinks = new JPanel();
     private String currentPlaylist;
+    /** Keyed like {@link Track#key()}. Filled in the background. */
+    private final java.util.Map<String, SongDetails> details = new java.util.concurrent.ConcurrentHashMap<>();
+    private final javax.swing.JComboBox<SongDetails.Order> sortBy =
+            new javax.swing.JComboBox<>(SongDetails.Order.values());
     private long currentPhonePlaylist;
     private final PhonePlaylists phonePlaylists = new PhonePlaylists(() -> this.pairedPhone,
             this::phonePlaylistsChanged, this::showPlaylistProblem);
@@ -229,6 +233,19 @@ public final class SwaraDesktop {
             libraryTools.add(button);
         }
         addPlaylist.setText("Manage playlists");
+        var prefs = java.util.prefs.Preferences.userNodeForPackage(SwaraDesktop.class);
+        try {
+            sortBy.setSelectedItem(SongDetails.Order.valueOf(prefs.get("sort", "TITLE")));
+        } catch (IllegalArgumentException ignored) { }
+        DesktopTheme.font(sortBy, Font.PLAIN, 13);
+        sortBy.getAccessibleContext().setAccessibleName("Sort songs");
+        sortBy.setToolTipText("Sort songs");
+        sortBy.addActionListener(event -> {
+            prefs.put("sort", sortOrder().name());
+            refreshTracks();
+        });
+        DesktopTheme.combo(sortBy);
+        libraryTools.add(sortBy);
         search.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(DesktopTheme.STROKE),
                 new EmptyBorder(8, 10, 8, 10)));
         search.getAccessibleContext().setAccessibleName("Search title or folder");
@@ -264,7 +281,9 @@ public final class SwaraDesktop {
             detail.add(DesktopTheme.label(current ? "▶  " + item.title() : item.title(), 14, Font.BOLD,
                     current ? DesktopTheme.GOLD : DesktopTheme.TEXT));
             if (current && !selected) row.setBackground(DesktopTheme.PANEL);
-            detail.add(DesktopTheme.label(item.subtitle(), 12, Font.PLAIN, DesktopTheme.MUTED));
+            String sortedBy = sortable() ? detailsOf(item).describe(sortOrder()) : "";
+            detail.add(DesktopTheme.label(sortedBy.isEmpty() ? item.subtitle() : sortedBy + "  ·  " + item.subtitle(),
+                    12, Font.PLAIN, DesktopTheme.MUTED));
             row.add(detail, BorderLayout.CENTER);
             if (favorites.contains(item.key())) row.add(DesktopTheme.label("♥", 17, Font.PLAIN, DesktopTheme.GOLD),
                     BorderLayout.EAST);
@@ -867,6 +886,10 @@ public final class SwaraDesktop {
             }
         };
         Track selected = tracks.getSelectedValue();
+        sortBy.setVisible(sortable());
+        if (sortable()) {
+            visible = visible.stream().sorted(SongDetails.comparator(sortOrder(), Track::title, this::detailsOf)).toList();
+        }
         library.clear();
         library.addAll(visible);
         if (selected != null) tracks.setSelectedValue(selected, true);
@@ -883,6 +906,70 @@ public final class SwaraDesktop {
         if (visible.isEmpty()) showEmptyLibrary();
         queueButton.setText(page == Page.QUEUE ? "Library" : "Queue");
         updateControls();
+    }
+
+    /** Queues and playlists keep their own order, and Home stays newest-played first. */
+    private boolean sortable() {
+        return page == Page.LIBRARY || page == Page.SEARCH || page == Page.FAVORITES;
+    }
+
+    private SongDetails.Order sortOrder() {
+        return (SongDetails.Order) sortBy.getSelectedItem();
+    }
+
+    private SongDetails detailsOf(Track track) {
+        SongDetails known = details.getOrDefault(track.key(), SongDetails.UNKNOWN);
+        if (track.remote() == null) return known;
+        int split = track.label().indexOf(" · ");
+        return new SongDetails(known.added(), known.bytes(), known.durationMs(),
+                split < 0 ? "" : track.label().substring(split + 3));
+    }
+
+    private void describeLocal(List<Track> found) {
+        for (Track track : found) details.put(track.key(), SongDetails.quick(track.path()));
+        Thread probe = new Thread(() -> {
+            int done = 0;
+            for (Track track : found) {
+                try {
+                    details.put(track.key(), details.get(track.key()).probe(track.path()));
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (++done % 50 == 0 || done == found.size()) SwingUtilities.invokeLater(this::resort);
+            }
+        }, "swara-song-details");
+        probe.setDaemon(true);
+        probe.start();
+    }
+
+    private void describePhone(LanLibrary.Peer peer, List<Track> found) {
+        new SwingWorker<Void, Void>() {
+            @Override protected Void doInBackground() throws IOException {
+                var all = new org.json.JSONObject(peer.details());
+                for (Track track : found) {
+                    var item = all.optJSONArray(track.remote().id);
+                    if (item != null) {
+                        details.put(track.key(), new SongDetails(item.optLong(0), item.optLong(1), item.optLong(2), ""));
+                    }
+                }
+                return null;
+            }
+
+            @Override protected void done() {
+                try {
+                    get();
+                    resort();
+                } catch (ExecutionException e) {
+                    status.setText("Update the phone app to sort its songs by date, size or length.");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }.execute();
+    }
+
+    private void resort() {
+        if (sortable()) refreshTracks();
     }
 
     private void showEmptyLibrary() {
@@ -1108,6 +1195,7 @@ public final class SwaraDesktop {
                     var found = get();
                     if (server != null) stopSharing();
                     local = found;
+                    describeLocal(found);
                     state.folder(folder);
                     showPage(Page.LIBRARY);
                     status.setText(found.size() + " tracks in " + folder);
@@ -1317,6 +1405,7 @@ public final class SwaraDesktop {
     private void paired(LanLibrary.Peer peer, List<Track> found) {
         phone = found;
         pairedPhone = peer;
+        describePhone(peer, found);
         thumbnails.keySet().removeIf(key -> key.startsWith("phone:"));
         showPage(Page.LIBRARY);
         status.setText("Phone connected.");
