@@ -41,6 +41,7 @@ public final class LanLibrary {
     private static final int SYNC_LISTENING = 8;
     private static final int REMOTE_PLAYER = 9;
     private static final int PLAYLISTS = 10;
+    private static final int DETAILS = 11;
     /** Remote player actions. STATUS only reads. */
     public static final int STATUS = 0, TOGGLE = 1, NEXT = 2, PREVIOUS = 3, PAUSE = 4, SEEK = 5;
     private static final int MAX_LISTENING = 4 * 1024 * 1024;
@@ -72,6 +73,8 @@ public final class LanLibrary {
         default String syncListening(String fromPeer) throws IOException { return null; }
         /** Applies a player action and describes the player as JSON, or returns null if unsupported. */
         default String player(int action, long value) throws IOException { return null; }
+        /** JSON of id to [date added ms, size bytes, duration ms], or null if unsupported. */
+        default String details() throws IOException { return null; }
         /** Applies one playlist operation (JSON) and returns all playlists, or null if unsupported. */
         default String playlists(String operation) throws IOException { return null; }
         default boolean play(String id, long positionMs) throws IOException { return false; }
@@ -214,6 +217,9 @@ public final class LanLibrary {
                     out.writeBoolean(source.play(in.readUTF(), Math.max(0, in.readLong())));
                 } else if (request == SYNC_LISTENING) {
                     String reply = source.syncListening(readText(in));
+                    writeText(out, reply == null ? "" : reply);
+                } else if (request == DETAILS) {
+                    String reply = source.details();
                     writeText(out, reply == null ? "" : reply);
                 } else if (request == PLAYLISTS) {
                     String reply = source.playlists(readText(in));
@@ -568,6 +574,16 @@ public final class LanLibrary {
             try (SSLSocket socket = request(REMOTE_PLAYER, null, action, value)) {
                 String reply = readText(new DataInputStream(socket.getInputStream()));
                 if (reply.isEmpty()) throw new IOException("The other device cannot be controlled.");
+                return reply;
+            }
+        }
+
+        /** Dates, sizes and lengths of the shared songs. Needs the pairing secret. */
+        public String details() throws IOException {
+            if (streamOnly) throw new IOException("This connection cannot read song details.");
+            try (SSLSocket socket = request(DETAILS, null)) {
+                String reply = readText(new DataInputStream(socket.getInputStream()));
+                if (reply.isEmpty()) throw new IOException("The other device cannot describe its songs.");
                 return reply;
             }
         }

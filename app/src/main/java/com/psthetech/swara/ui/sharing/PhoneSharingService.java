@@ -145,6 +145,9 @@ public final class PhoneSharingService extends Service {
             @Override public String player(int action, long value) throws IOException {
                 return remotePlayer(action, value);
             }
+            @Override public String details() throws IOException {
+                return songDetails(app, sharedSongs);
+            }
             @Override public String playlists(String operation) throws IOException {
                 return PeerPlaylists.apply(operation, sharedSongs);
             }
@@ -239,6 +242,32 @@ public final class PhoneSharingService extends Service {
                 });
             }
         });
+    }
+
+    private static String songDetails(Context app, Map<String, Song> songs) throws IOException {
+        Map<String, Long> sizes = new HashMap<>();
+        try (var cursor = app.getContentResolver().query(
+                android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                new String[]{android.provider.MediaStore.Audio.Media._ID,
+                        android.provider.MediaStore.Audio.Media.SIZE}, null, null, null)) {
+            while (cursor != null && cursor.moveToNext()) {
+                sizes.put(Long.toString(cursor.getLong(0)), cursor.getLong(1));
+            }
+        }
+        try {
+            var result = new org.json.JSONObject();
+            for (Map.Entry<String, Song> entry : songs.entrySet()) {
+                Song song = entry.getValue();
+                Long size = sizes.get(entry.getKey());
+                result.put(entry.getKey(), new org.json.JSONArray()
+                        .put(song.getDateAdded() * 1000)
+                        .put(size == null ? 0 : size.longValue())
+                        .put(song.getDuration()));
+            }
+            return result.toString();
+        } catch (org.json.JSONException e) {
+            throw new IOException("Could not describe songs.", e);
+        }
     }
 
     /** Runs on a sharing thread; the controller itself is only touched on the main thread. */
