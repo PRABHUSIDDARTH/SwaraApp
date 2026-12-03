@@ -19,6 +19,9 @@ sourceSets.main.java.srcDir '../shared/src/main/java'
 sourceSets.main.java.include 'com/psthetech/swara/lan/**'
 
 dependencies {
+    implementation 'com.github.hypfvieh:dbus-java-core:5.2.0'
+    implementation 'com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.2.0'
+    implementation 'org.slf4j:slf4j-nop:2.0.17'
     implementation 'org.bouncycastle:bcprov-jdk18on:1.80'
     implementation 'org.json:json:20240303'
     implementation 'com.microsoft.onnxruntime:onnxruntime:1.31.1'

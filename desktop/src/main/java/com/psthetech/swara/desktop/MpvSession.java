@@ -32,7 +32,7 @@ final class MpvSession {
         socketDirectory = WINDOWS ? null : Files.createTempDirectory("swara-mpv-");
         endpoint = WINDOWS ? "\\\\.\\pipe\\swara-" + UUID.randomUUID()
                 : socketDirectory.resolve("player").toString();
-        var command = new java.util.ArrayList<>(java.util.List.of("mpv", "--no-config", "--no-video",
+        var command = new java.util.ArrayList<>(java.util.List.of("mpv", "--no-config", "--load-scripts=no", "--no-video",
                 "--terminal=no", "--no-input-terminal", "--replaygain=track", "--audio-display=no", "--access-references=no",
                 "--input-ipc-server=" + endpoint, "--volume=" + volume));
         if (audio.startsWith("http://127.0.0.1:")) {

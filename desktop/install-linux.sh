@@ -17,6 +17,7 @@ jpackage --type app-image --name Swara \
     --main-class com.psthetech.swara.desktop.SwaraDesktop \
     --icon app/src/main/ic_launcher-playstore.png \
     --jlink-options "--strip-debug --no-man-pages --no-header-files" \
+    --add-modules java.se,jdk.accessibility,jdk.charsets,jdk.crypto.ec,jdk.httpserver,jdk.net,jdk.security.auth,jdk.unsupported,jdk.zipfs \
     --dest "$TMP"
 
 cat > "$TMP/Swara/swara.sh" <<'RUN'
