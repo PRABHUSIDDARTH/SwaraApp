@@ -18,6 +18,8 @@ import org.json.JSONObject;
 
 final class MpvSession {
     private static final boolean WINDOWS = System.getProperty("os.name").startsWith("Windows");
+    /** Overwritten by each track, so it always describes the latest playback attempt. */
+    static final Path LOG = Path.of(System.getProperty("user.home"), ".cache", "swara", "mpv.log");
     private final String endpoint;
     private final Path socketDirectory;
     final Process process;
@@ -31,7 +33,7 @@ final class MpvSession {
         endpoint = WINDOWS ? "\\\\.\\pipe\\swara-" + UUID.randomUUID()
                 : socketDirectory.resolve("player").toString();
         var command = new java.util.ArrayList<>(java.util.List.of("mpv", "--no-config", "--no-video",
-                "--terminal=no", "--no-input-terminal", "--audio-display=no", "--access-references=no",
+                "--terminal=no", "--no-input-terminal", "--replaygain=track", "--audio-display=no", "--access-references=no",
                 "--input-ipc-server=" + endpoint, "--volume=" + volume));
         if (audio.startsWith("http://127.0.0.1:")) {
             command.add("--demuxer-readahead-secs=2");
@@ -39,6 +41,8 @@ final class MpvSession {
         }
         if (startSeconds > 0) command.add("--start=" + startSeconds);
         if (!equalizer.isEmpty()) command.add("--af=" + equalizer);
+        Files.createDirectories(LOG.getParent());
+        command.add("--log-file=" + LOG);
         command.add("--");
         command.add(audio);
         try {

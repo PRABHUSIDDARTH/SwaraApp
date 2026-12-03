@@ -145,7 +145,11 @@ public final class LanSharingDialog {
         child = new MaterialAlertDialogBuilder(context).setTitle(R.string.lan_show_code)
                 .setMessage(context.getString(R.string.lan_pair_details, state.address, state.code))
                 .setNeutralButton(R.string.lan_stop_sharing, (d, w) -> PhoneSharingService.stop(context))
-                .setPositiveButton(android.R.string.ok, null).show();
+                .setPositiveButton(android.R.string.ok, null)
+                .setNegativeButton("Forget computers", (d, w) -> {
+                    AndroidSharingIdentity.forgetComputers(app);
+                    PhoneSharingService.stop(context);
+                }).show();
     }
 
     private void browsePc() {

@@ -38,6 +38,11 @@ public final class LanLibrary {
     private static final int ARTWORK = 5;
     private static final int PLAY_HERE = 6;
     private static final int PLAY_FROM_PEER = 7;
+    private static final int SYNC_LISTENING = 8;
+    private static final int REMOTE_PLAYER = 9;
+    /** Remote player actions. STATUS only reads. */
+    public static final int STATUS = 0, TOGGLE = 1, NEXT = 2, PREVIOUS = 3, PAUSE = 4, SEEK = 5;
+    private static final int MAX_LISTENING = 4 * 1024 * 1024;
     private static final int MAX_ARTWORK = 2 * 1024 * 1024;
     private static final int MAX_TRACKS = 20000;
     private static final long MAX_AUDIO = 256L * 1024 * 1024;
@@ -62,6 +67,10 @@ public final class LanLibrary {
         default List<Track> similar(String id) throws IOException { return Collections.emptyList(); }
         default long length(String id) throws IOException { return -1; }
         default byte[] artwork(String id) throws IOException { return null; }
+        /** Takes the peer's listening history and returns this device's, or null if unsupported. */
+        default String syncListening(String fromPeer) throws IOException { return null; }
+        /** Applies a player action and describes the player as JSON, or returns null if unsupported. */
+        default String player(int action, long value) throws IOException { return null; }
         default boolean play(String id, long positionMs) throws IOException { return false; }
         default boolean playFrom(Peer peer, Track track, long positionMs) throws IOException { return false; }
     }
@@ -97,10 +106,18 @@ public final class LanLibrary {
 
         public Server(SSLContext tls, X509Certificate certificate, String address, Source source)
                 throws IOException, GeneralSecurityException {
+            this(tls, certificate, address, source, null);
+        }
+
+        /** A saved 32-byte {@code trusted} secret lets already paired devices reconnect without a code. */
+        public Server(SSLContext tls, X509Certificate certificate, String address, Source source, byte[] trusted)
+                throws IOException, GeneralSecurityException {
             this.fingerprint = fingerprint(certificate);
             this.address = address;
             SecureRandom random = new SecureRandom();
-            random.nextBytes(secret);
+            if (trusted != null && trusted.length == secret.length) {
+                System.arraycopy(trusted, 0, secret, 0, secret.length);
+            } else random.nextBytes(secret);
             code = String.format(Locale.ROOT, "%08d", random.nextInt(100_000_000));
             server = (SSLServerSocket) tls.getServerSocketFactory().createServerSocket();
             try {
@@ -192,6 +209,13 @@ public final class LanLibrary {
                     sendArtwork(source, in.readUTF(), out);
                 } else if (request == PLAY_HERE) {
                     out.writeBoolean(source.play(in.readUTF(), Math.max(0, in.readLong())));
+                } else if (request == SYNC_LISTENING) {
+                    String reply = source.syncListening(readText(in));
+                    writeText(out, reply == null ? "" : reply);
+                } else if (request == REMOTE_PLAYER) {
+                    int action = (int) in.readLong();
+                    String state = source.player(action, in.readLong());
+                    writeText(out, state == null ? "" : state);
                 } else if (request == PLAY_FROM_PEER) {
                     long position = Math.max(0, in.readLong());
                     String host = in.readUTF();
@@ -306,6 +330,21 @@ public final class LanLibrary {
         }
     }
 
+    private static void writeText(DataOutputStream out, String text) throws IOException {
+        byte[] bytes = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        if (bytes.length > MAX_LISTENING) throw new IOException("Listening history is too large to sync.");
+        out.writeInt(bytes.length);
+        out.write(bytes);
+    }
+
+    private static String readText(DataInputStream in) throws IOException {
+        int size = in.readInt();
+        if (size < 0 || size > MAX_LISTENING) throw new IOException("Invalid listening history size.");
+        byte[] bytes = new byte[size];
+        in.readFully(bytes);
+        return new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     private static String tokenKey(byte[] token) {
         return java.util.Arrays.toString(token);
     }
@@ -354,6 +393,7 @@ public final class LanLibrary {
     public static final class Peer {
         private final InetSocketAddress endpoint;
         private final byte[] secret;
+        private final byte[] pin;
         private final SSLContext tls;
         private final boolean streamOnly;
 
@@ -362,6 +402,7 @@ public final class LanLibrary {
             this.endpoint = endpoint;
             this.secret = secret;
             this.streamOnly = streamOnly;
+            this.pin = expected.clone();
             tls = tlsFor(expected);
         }
 
@@ -385,6 +426,32 @@ public final class LanLibrary {
                 in.readFully(secret);
                 return new Peer(endpoint, secret, actual, false);
             }
+        }
+
+        /** Everything needed to reconnect. Contains the secret: store it privately. */
+        public String save() {
+            if (streamOnly) throw new IllegalStateException("A single-track grant cannot be saved.");
+            return endpoint.getAddress().getHostAddress() + " " + hex(secret) + " " + hex(pin);
+        }
+
+        /** Restores a saved pairing, optionally at a new address. Only the pinned device is trusted. */
+        public static Peer restore(String saved, String address) throws IOException, GeneralSecurityException {
+            String[] parts = saved.trim().split(" ");
+            if (parts.length != 3) throw new IOException("Saved pairing is unreadable.");
+            return new Peer(parseAddress(address == null ? parts[0] : address), unhex(parts[1]), unhex(parts[2]), false);
+        }
+
+        private static String hex(byte[] bytes) {
+            StringBuilder text = new StringBuilder();
+            for (byte b : bytes) text.append(String.format(Locale.ROOT, "%02x", b & 0xff));
+            return text.toString();
+        }
+
+        private static byte[] unhex(String text) throws IOException {
+            if (!text.matches("[0-9a-f]{64}")) throw new IOException("Saved pairing is unreadable.");
+            byte[] bytes = new byte[32];
+            for (int i = 0; i < 32; i++) bytes[i] = (byte) Integer.parseInt(text.substring(2 * i, 2 * i + 2), 16);
+            return bytes;
         }
 
         private static InetSocketAddress parseAddress(String host) throws IOException {
@@ -488,6 +555,29 @@ public final class LanLibrary {
         }
 
         public boolean supportsOutput() { return !streamOnly; }
+
+        /** Controls the other device's player and returns its state. Needs the pairing secret. */
+        public String player(int action, long value) throws IOException {
+            if (streamOnly) throw new IOException("This connection cannot control playback.");
+            try (SSLSocket socket = request(REMOTE_PLAYER, null, action, value)) {
+                String reply = readText(new DataInputStream(socket.getInputStream()));
+                if (reply.isEmpty()) throw new IOException("The other device cannot be controlled.");
+                return reply;
+            }
+        }
+
+        /** Swaps listening histories. Needs the pairing secret, never a single-track grant. */
+        public String syncListening(String mine) throws IOException {
+            if (streamOnly) throw new IOException("This connection cannot sync listening history.");
+            try (SSLSocket socket = request(SYNC_LISTENING, null)) {
+                DataOutputStream out = new DataOutputStream(socket.getOutputStream());
+                writeText(out, mine);
+                out.flush();
+                String reply = readText(new DataInputStream(socket.getInputStream()));
+                if (reply.isEmpty()) throw new IOException("The other device cannot sync listening history.");
+                return reply;
+            }
+        }
 
         public boolean playFrom(OutputGrant grant, long positionMs) throws IOException {
             if (streamOnly) return false;

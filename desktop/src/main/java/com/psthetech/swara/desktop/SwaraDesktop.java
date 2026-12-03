@@ -44,7 +44,7 @@ public final class SwaraDesktop {
     private static final Set<String> AUDIO = Set.of(
             "aac", "aiff", "alac", "flac", "m4a", "mp3", "ogg", "opus", "wav", "wma");
     private enum Page {
-        HOME("Home"), LIBRARY("Library"), SEARCH("Search"), FAVORITES("Favorites"), QUEUE("Queue");
+        HOME("Home"), LIBRARY("Library"), SEARCH("Search"), FAVORITES("Favorites"), QUEUE("Queue"), PLAYLIST("Playlist");
         final String title;
         Page(String title) { this.title = title; }
     }
@@ -75,12 +75,26 @@ public final class SwaraDesktop {
                 }
             };
     private final java.util.Set<String> loadingThumbnails = new java.util.HashSet<>();
-    private final DesktopTheme.Disc disc = new DesktopTheme.Disc();
+    private final Poster.Cover disc = new Poster.Cover(DesktopTheme.px(60));
+    private final DesktopTheme.Hero hero = new DesktopTheme.Hero();
+    private final JPanel playlistLinks = new JPanel();
+    private String currentPlaylist;
+    private MiniPlayer mini;
+    private String playingArtist = "";
+    private String playingAlbum = "";
+    private final JButton previousButton = new JButton("⏮");
+    private final JButton nextButton = new JButton("⏭");
+    private final PhonePanel phonePanel = new PhonePanel(() -> this.pairedPhone);
+    private final Listening listening = new Listening(
+            Path.of(System.getProperty("user.home"), ".swara", "listening.json"));
+    private long listenedAt;
+    private Track countedTrack;
+    private double countedSeconds;
     private final JButton browse = new JButton("Open music folder");
     private final JButton play = new JButton("▶");
     private final JButton stop = new JButton("Stop");
     private final JButton share = new JButton("Share PC library");
-    private final JButton connect = new JButton("Browse phone library");
+    private final JButton connect = new JButton("Connect phone");
     private final JButton similar = new JButton("Vibe");
     private final JButton addPlaylist = new JButton("Playlists");
     private final JButton queueButton = new JButton("Queue");
@@ -115,6 +129,13 @@ public final class SwaraDesktop {
     private MpvSession player;
     private Track playingTrack;
     private Page page = Page.HOME;
+    private JPanel sidebar;
+    private final JButton expand = new JButton();
+    private boolean expanded;
+    private JPanel rootPane;
+    private JPanel libraryPane;
+    private DiscView discView;
+    private JPanel playerBar;
     private boolean polling;
     private boolean fetching;
     private boolean updatingSeek;
@@ -139,47 +160,76 @@ public final class SwaraDesktop {
 
     private void open() {
         DesktopTheme.defaults();
-        JPanel root = DesktopTheme.canvas(new BorderLayout(0, 20));
-        root.setBorder(new javax.swing.border.EmptyBorder(25, 30, 20, 30));
+        JPanel root = DesktopTheme.canvas(new BorderLayout());
         window.setContentPane(root);
 
-        JPanel header = new JPanel(new BorderLayout());
-        header.setOpaque(false);
-        JPanel brand = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        brand.setOpaque(false);
-        brand.add(DesktopTheme.brandMark());
-        brand.add(Box.createHorizontalStrut(11));
-        brand.add(DesktopTheme.label("Swara", 29, Font.BOLD, DesktopTheme.TEXT));
-        header.add(brand, BorderLayout.WEST);
-        JPanel sources = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 3));
+        sidebar = new JPanel(new BorderLayout(0, 12));
+        sidebar.setBackground(DesktopTheme.PANEL);
+        sidebar.setBorder(new EmptyBorder(18, 12, 14, 12));
+        JPanel menu = new JPanel();
+        menu.setOpaque(false);
+        menu.setLayout(new BoxLayout(menu, BoxLayout.Y_AXIS));
+        row(menu, DesktopTheme.label("Swara", 28, Font.BOLD, DesktopTheme.GOLD));
+        menu.add(Box.createVerticalStrut(14));
+        for (Page target : List.of(Page.HOME, Page.LIBRARY, Page.SEARCH, Page.FAVORITES, Page.QUEUE)) {
+            addNavigation(menu, target.title, target);
+        }
+        menu.add(Box.createVerticalStrut(16));
+        JButton wrapped = new JButton("Wrapped");
+        DesktopTheme.link(wrapped);
+        wrapped.addActionListener(event -> showWrapped());
+        row(menu, wrapped);
+        menu.add(Box.createVerticalStrut(12));
+        row(menu, DesktopTheme.label("Playlists", 12, Font.BOLD, DesktopTheme.MUTED));
+        playlistLinks.setOpaque(false);
+        playlistLinks.setLayout(new BoxLayout(playlistLinks, BoxLayout.Y_AXIS));
+        row(menu, playlistLinks);
+        JScrollPane menuScroll = new JScrollPane(new DesktopTheme.Page(menu),
+                JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        menuScroll.setBorder(null);
+        menuScroll.setOpaque(false);
+        menuScroll.getViewport().setOpaque(false);
+        sidebar.add(menuScroll, BorderLayout.CENTER);
+        JPanel sources = new JPanel(new GridLayout(0, 1, 0, 6));
         sources.setOpaque(false);
-        for (JButton button : List.of(browse, connect, share)) {
-            DesktopTheme.button(button, false);
+        for (JButton button : List.of(browse, connect, share, voiceButton)) {
+            DesktopTheme.button(button, button == voiceButton);
             sources.add(button);
         }
-        header.add(sources, BorderLayout.EAST);
-        root.add(header, BorderLayout.NORTH);
+        menu.add(Box.createVerticalStrut(12));
+        row(menu, phonePanel);
+        menu.add(Box.createVerticalStrut(16));
+        row(menu, sources);
+        sources.setMaximumSize(new Dimension(Integer.MAX_VALUE, sources.getPreferredSize().height));
+        root.add(sidebar, BorderLayout.WEST);
 
-        JPanel body = new JPanel(new BorderLayout(18, 0));
-        body.setOpaque(false);
-        JPanel libraryCard = DesktopTheme.card(new BorderLayout(0, 12));
+        JPanel libraryCard = new JPanel(new BorderLayout(0, 12));
+        libraryCard.setOpaque(false);
+        libraryCard.setBorder(new EmptyBorder(14, 16, 8, 16));
         JPanel section = new JPanel();
         section.setOpaque(false);
         section.setLayout(new BoxLayout(section, BoxLayout.Y_AXIS));
-        pageTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
-        section.add(pageTitle);
-        section.add(Box.createVerticalStrut(5));
-        section.add(pageCaption);
-        JPanel libraryTools = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 0));
+        DesktopTheme.font(pageTitle, Font.BOLD, 40);
+        pageTitle.setForeground(java.awt.Color.WHITE);
+        pageCaption.setForeground(java.awt.Color.WHITE);
+        hero.setLayout(new BoxLayout(hero, BoxLayout.Y_AXIS));
+        hero.add(Box.createVerticalGlue());
+        hero.add(pageTitle);
+        hero.add(pageCaption);
+        hero.setAlignmentX(Component.LEFT_ALIGNMENT);
+        section.add(hero);
+        JPanel libraryTools = new JPanel(new DesktopTheme.WrapLayout(FlowLayout.LEFT, 7, 4));
         libraryTools.setOpaque(false);
         for (JButton button : List.of(addPlaylist, queueButton, similar)) {
             DesktopTheme.button(button, false);
             libraryTools.add(button);
         }
+        addPlaylist.setText("Manage playlists");
         search.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(DesktopTheme.STROKE),
                 new EmptyBorder(8, 10, 8, 10)));
         search.getAccessibleContext().setAccessibleName("Search title or folder");
-        search.setMaximumSize(new Dimension(Short.MAX_VALUE, 42));
+        DesktopTheme.font(search, Font.PLAIN, 13);
+        search.setMaximumSize(new Dimension(Short.MAX_VALUE, DesktopTheme.px(42)));
         search.setAlignmentX(Component.LEFT_ALIGNMENT);
         search.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
             @Override public void insertUpdate(javax.swing.event.DocumentEvent e) { refreshTracks(); }
@@ -190,25 +240,26 @@ public final class SwaraDesktop {
         section.add(search);
         libraryCard.add(section, BorderLayout.NORTH);
         tracks.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        tracks.setFixedCellHeight(62);
-        tracks.setBackground(DesktopTheme.PANEL);
+        tracks.setFixedCellHeight(DesktopTheme.px(62));
+        tracks.setBackground(DesktopTheme.BACK);
         tracks.setForeground(DesktopTheme.TEXT);
         tracks.setCellRenderer((list, item, index, selected, focused) -> {
             JPanel row = new JPanel(new BorderLayout(13, 0));
-            row.setBackground(selected ? DesktopTheme.SELECTED : DesktopTheme.PANEL);
+            row.setBackground(selected ? DesktopTheme.SELECTED : DesktopTheme.BACK);
             row.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(0, 0, 1, 0, DesktopTheme.STROKE), new EmptyBorder(6, 8, 6, 8)));
+                    BorderFactory.createEmptyBorder(), new EmptyBorder(6, 8, 6, 8)));
             javax.swing.Icon preview = thumbnail(item);
-            JLabel cover = new JLabel(preview == null ? "♪" : "", preview, SwingConstants.CENTER);
-            cover.setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 21));
-            cover.setForeground(DesktopTheme.GOLD);
-            cover.setBackground(new java.awt.Color(58, 49, 40));
-            cover.setOpaque(true);
-            cover.setPreferredSize(new Dimension(47, 46));
+            javax.swing.JComponent cover = preview == null ? new Poster.Cover(DesktopTheme.px(46))
+                    : new JLabel("", preview, SwingConstants.CENTER);
+            if (cover instanceof Poster.Cover poster) poster.show(item.key(), null);
+            cover.setPreferredSize(new Dimension(DesktopTheme.px(47), DesktopTheme.px(46)));
             row.add(cover, BorderLayout.WEST);
             JPanel detail = new JPanel(new GridLayout(2, 1));
             detail.setOpaque(false);
-            detail.add(DesktopTheme.label(item.title(), 14, Font.BOLD, DesktopTheme.TEXT));
+            boolean current = item.equals(playingTrack);
+            detail.add(DesktopTheme.label(current ? "▶  " + item.title() : item.title(), 14, Font.BOLD,
+                    current ? DesktopTheme.GOLD : DesktopTheme.TEXT));
+            if (current && !selected) row.setBackground(DesktopTheme.PANEL);
             detail.add(DesktopTheme.label(item.subtitle(), 12, Font.PLAIN, DesktopTheme.MUTED));
             row.add(detail, BorderLayout.CENTER);
             if (favorites.contains(item.key())) row.add(DesktopTheme.label("♥", 17, Font.PLAIN, DesktopTheme.GOLD),
@@ -217,23 +268,34 @@ public final class SwaraDesktop {
         });
         JScrollPane scroll = new JScrollPane(tracks);
         scroll.setBorder(null);
-        scroll.getViewport().setBackground(DesktopTheme.PANEL);
+        scroll.getViewport().setBackground(DesktopTheme.BACK);
         libraryView.setOpaque(false);
         libraryView.add(scroll, "tracks");
         libraryView.add(emptyLibraryView(), "empty");
         libraryCard.add(libraryView, BorderLayout.CENTER);
         libraryCard.add(libraryTools, BorderLayout.SOUTH);
-        body.add(libraryCard, BorderLayout.CENTER);
-        body.add(nowPlaying(), BorderLayout.EAST);
-        root.add(body, BorderLayout.CENTER);
+        root.add(libraryCard, BorderLayout.CENTER);
+        libraryPane = libraryCard;
+        rootPane = root;
+        JButton collapse = new JButton();
+        collapse.setToolTipText("Back to library (Esc)");
+        Symbols.apply(collapse, text -> Symbols.COLLAPSE, 26, false);
+        collapse.addActionListener(event -> setExpanded(false));
+        discView = new DiscView(disc, seek.getModel(), nowTitle, nowSubtitle,
+                () -> player != null && !"▶".equals(play.getText()), collapse);
+        root.getInputMap(javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke("ESCAPE"), "swara-collapse");
+        root.getActionMap().put("swara-collapse", new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent event) { setExpanded(false); }
+        });
 
-        JPanel footer = new JPanel(new BorderLayout(0, 8));
-        footer.setOpaque(false);
-        JPanel navigation = DesktopTheme.card(new GridLayout(1, 5, 8, 0));
-        navigation.setBorder(new EmptyBorder(7, 8, 7, 8));
-        addNavigation(navigation, "⌂  Home", Page.HOME);
-        addNavigation(navigation, "♫  Library", Page.LIBRARY);
-        DesktopTheme.button(voiceButton, true);
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.setBackground(DesktopTheme.PANEL);
+        footer.setBorder(new EmptyBorder(10, 16, 8, 16));
+        playerBar = nowPlaying();
+        footer.add(playerBar, BorderLayout.CENTER);
+        footer.add(status, BorderLayout.SOUTH);
+        root.add(footer, BorderLayout.SOUTH);
+
         voiceButton.setToolTipText("Tap to speak or cancel. Right-click to choose a language.");
         voiceButton.addActionListener(event -> startVoice());
         var voiceMenu = new javax.swing.JPopupMenu();
@@ -244,17 +306,20 @@ public final class SwaraDesktop {
             String name = languages[i];
             voiceMenu.add(name).addActionListener(event -> {
                 voiceLanguage = tag;
-                status.setText("Voice language · " + name);
+                status.setText("Voice language: " + name);
             });
         }
         voiceButton.setComponentPopupMenu(voiceMenu);
-        navigation.add(voiceButton);
-        addNavigation(navigation, "⌕  Search", Page.SEARCH);
-        addNavigation(navigation, "♡  Favorites", Page.FAVORITES);
-        footer.add(navigation, BorderLayout.CENTER);
-        status.setForeground(DesktopTheme.MUTED);
-        footer.add(status, BorderLayout.SOUTH);
-        root.add(footer, BorderLayout.SOUTH);
+        refreshPlaylistLinks();
+        root.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentResized(java.awt.event.ComponentEvent event) { adapt(root); }
+        });
+        bindZoom(root, "control EQUALS", 1);
+        bindZoom(root, "control PLUS", 1);
+        bindZoom(root, "control ADD", 1);
+        bindZoom(root, "control MINUS", -1);
+        bindZoom(root, "control SUBTRACT", -1);
+        bindZoom(root, "control 0", 0);
 
         browse.addActionListener(event -> chooseFolder());
         play.addActionListener(event -> playOrPause());
@@ -282,22 +347,162 @@ public final class SwaraDesktop {
         window.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         window.addWindowListener(new WindowAdapter() {
             @Override public void windowClosed(WindowEvent event) {
+                listening.save();
                 stopPlayback();
                 voiceRequest++;
                 poll.stop();
                 if (sleepTimer != null) sleepTimer.stop();
                 playerIo.shutdownNow();
                 if (server != null) server.close();
+                if (mini != null) mini.dispose();
+                phonePanel.stop();
             }
         });
         showPage(Page.HOME);
-        window.setMinimumSize(new Dimension(830, 620));
-        window.setSize(1110, 760);
+        java.awt.Rectangle usable = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        window.setMinimumSize(new Dimension(Math.min(720, usable.width), Math.min(560, usable.height)));
+        window.setSize(Math.min(DesktopTheme.px(1110), usable.width), Math.min(DesktopTheme.px(760), usable.height));
         window.setLocationByPlatform(true);
         window.setVisible(true);
         poll.start();
         String savedFolder = state.folder();
         if (savedFolder != null && Files.isDirectory(Path.of(savedFolder))) loadFolder(Path.of(savedFolder));
+    }
+
+    /** Narrow windows get a slimmer sidebar and a two-row player; short ones lose the banner. */
+    private void adapt(JPanel root) {
+        float width = root.getWidth() / DesktopTheme.scale();
+        float height = root.getHeight() / DesktopTheme.scale();
+        sidebar.setPreferredSize(new Dimension(DesktopTheme.px(width < 900 ? 170 : 220), 0));
+        hero.setPreferredSize(new Dimension(0, DesktopTheme.px(height < 640 ? 84 : 150)));
+        hero.setMaximumSize(new Dimension(Integer.MAX_VALUE, hero.getPreferredSize().height));
+        boolean narrow = width < 1060;
+        disc.setVisible(!narrow);
+        root.revalidate();
+        root.repaint();
+    }
+
+    private static void row(JPanel menu, javax.swing.JComponent item) {
+        item.setAlignmentX(Component.LEFT_ALIGNMENT);
+        item.setMaximumSize(new Dimension(Integer.MAX_VALUE, item instanceof JPanel
+                ? Integer.MAX_VALUE : item.getPreferredSize().height));
+        menu.add(item);
+    }
+
+    private void refreshPlaylistLinks() {
+        playlistLinks.removeAll();
+        for (String name : state.playlists().keySet()) {
+            JButton link = new JButton(name);
+            DesktopTheme.link(link);
+            link.getModel().setSelected(page == Page.PLAYLIST && name.equals(currentPlaylist));
+            link.addActionListener(event -> {
+                currentPlaylist = name;
+                showPage(Page.PLAYLIST);
+                refreshPlaylistLinks();
+            });
+            row(playlistLinks, link);
+        }
+        playlistLinks.revalidate();
+        playlistLinks.repaint();
+    }
+
+    /** Exchanges histories with the paired phone, then runs {@code after} on the UI thread. */
+    private void syncListening(Runnable after) {
+        LanLibrary.Peer peer = pairedPhone;
+        if (peer == null) {
+            if (after != null) after.run();
+            return;
+        }
+        new SwingWorker<Void, Void>() {
+            @Override protected Void doInBackground() throws IOException {
+                listening.receive(peer.syncListening(listening.export()));
+                return null;
+            }
+
+            @Override protected void done() {
+                try {
+                    get();
+                    status.setText("Wrapped synced with your phone.");
+                } catch (ExecutionException e) {
+                    status.setText("Wrapped sync failed. Update the phone app and keep sharing on.");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                if (after != null) after.run();
+            }
+        }.execute();
+    }
+
+    private void showWrapped() {
+        syncListening(this::openWrapped);
+    }
+
+    private void openWrapped() {
+        int year = java.time.LocalDate.now().getYear();
+        Listening.Summary summary = listening.summary(year);
+        // The phone library names the artist of songs recorded before artists were saved.
+        var artists = new java.util.HashMap<String, String>();
+        for (Track track : phone) {
+            int split = track.label().indexOf(" · ");
+            if (split > 0) {
+                artists.put(com.psthetech.swara.lan.ListeningKey.of(WrappedStory.clean(track.title())),
+                        track.label().substring(split + 3));
+            }
+        }
+        var pages = WrappedStory.pages(listening.rows(), artists, year, summary.phoneSeconds(), summary.peakHour());
+        if (pages.isEmpty()) {
+            pages = List.of(new WrappedStory.Page("empty", "Nothing to wrap yet", "",
+                    List.of("Play some music and come back.")));
+        }
+        var dialog = new javax.swing.JDialog(window, "Swara Wrapped " + year, true);
+        dialog.setContentPane(new WrappedView(pages));
+        dialog.setSize(DesktopTheme.px(460), Math.min(DesktopTheme.px(680), window.getHeight()));
+        dialog.setLocationRelativeTo(window);
+        dialog.setVisible(true);
+    }
+
+    /** Swaps the library for the spinning disc. The player bar below stays the only set of controls. */
+    private void setExpanded(boolean value) {
+        if (expanded == value) return;
+        expanded = value;
+        if (value) {
+            rootPane.remove(sidebar);
+            rootPane.remove(libraryPane);
+            rootPane.add(discView, BorderLayout.CENTER);
+        } else {
+            rootPane.remove(discView);
+            rootPane.add(sidebar, BorderLayout.WEST);
+            rootPane.add(libraryPane, BorderLayout.CENTER);
+        }
+        rootPane.revalidate();
+        rootPane.repaint();
+        expand.setToolTipText(value ? "Back to library" : "Expanded player");
+    }
+
+    private void showMiniPlayer() {
+        if (mini != null) mini.dispose();
+        mini = new MiniPlayer(nowTitle, nowSubtitle, disc, seek,
+                new JButton[]{shuffle, previousButton, play, nextButton, repeat, favorite}, 2,
+                () -> window.setExtendedState(JFrame.NORMAL));
+        mini.open();
+        // Hyprland ignores minimise, but Java would then stop redrawing the still visible window.
+        if (System.getenv("HYPRLAND_INSTANCE_SIGNATURE") == null) window.setExtendedState(JFrame.ICONIFIED);
+    }
+
+    private void bindZoom(JPanel root, String key, int step) {
+        String name = "swara-zoom-" + step;
+        root.getInputMap(javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(key), name);
+        root.getActionMap().put(name, new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent event) {
+                DesktopTheme.zoom(step);
+                DesktopTheme.defaults();
+                DesktopTheme.rescale(root);
+                tracks.setFixedCellHeight(DesktopTheme.px(62));
+                thumbnails.clear();
+                adapt(root);
+                status.setText("Text size · " + Math.round(DesktopTheme.scale() * 100) + "% (Ctrl 0 resets)");
+            }
+        });
     }
 
     private JPanel emptyLibraryView() {
@@ -344,7 +549,7 @@ public final class SwaraDesktop {
                 int square = Math.min(image.getWidth(), image.getHeight());
                 var cropped = image.getSubimage((image.getWidth() - square) / 2, (image.getHeight() - square) / 2,
                         square, square);
-                return new javax.swing.ImageIcon(cropped.getScaledInstance(47, 46, java.awt.Image.SCALE_SMOOTH));
+                return new javax.swing.ImageIcon(cropped.getScaledInstance(DesktopTheme.px(47), DesktopTheme.px(46), java.awt.Image.SCALE_SMOOTH));
             }
 
             @Override protected void done() {
@@ -385,6 +590,14 @@ public final class SwaraDesktop {
                 if (!queue.contains(track)) queue.add(track);
             });
         }
+        if (!state.playlists().isEmpty()) {
+            var into = new javax.swing.JMenu("Add to playlist");
+            state.playlists().forEach((name, keys) -> into.add(name).addActionListener(ignored -> {
+                if (!keys.contains(track.key())) keys.add(track.key());
+                state.save();
+            }));
+            menu.add(into);
+        }
         menu.show(tracks, event.getX(), event.getY());
     }
 
@@ -395,29 +608,34 @@ public final class SwaraDesktop {
     }
 
     private JPanel nowPlaying() {
-        JPanel panel = DesktopTheme.playerCard(new BorderLayout(0, 12));
-        panel.setPreferredSize(new Dimension(386, 0));
-        JPanel heading = new JPanel(new BorderLayout());
-        heading.setOpaque(false);
-        heading.add(DesktopTheme.label("Now playing", 19, Font.BOLD, DesktopTheme.TEXT), BorderLayout.WEST);
-        DesktopTheme.button(favorite, false);
+        JPanel bar = new JPanel(new GridLayout(1, 0, 16, 0));
+        bar.setOpaque(false);
+        JPanel song = new JPanel(new BorderLayout(12, 0));
+        song.setOpaque(false);
+        song.add(disc, BorderLayout.WEST);
+        disc.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+        disc.setToolTipText("Expanded player");
+        disc.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseClicked(java.awt.event.MouseEvent event) { setExpanded(true); }
+        });
+        JPanel names = new JPanel(new GridLayout(2, 1));
+        names.setOpaque(false);
+        nowTitle.setMinimumSize(new Dimension(0, 0));
+        names.add(nowTitle);
+        names.add(nowSubtitle);
+        song.add(names, BorderLayout.CENTER);
         favorite.setToolTipText("Toggle favorite");
+        Symbols.apply(favorite, text -> text.equals("♥") ? Symbols.LIKED : Symbols.LIKE, 20, false);
         favorite.addActionListener(event -> toggleFavorite());
-        heading.add(favorite, BorderLayout.EAST);
-        panel.add(heading, BorderLayout.NORTH);
-        panel.add(disc, BorderLayout.CENTER);
+        JPanel heart = new JPanel(new java.awt.GridBagLayout());
+        heart.setOpaque(false);
+        heart.add(favorite);
+        song.add(heart, BorderLayout.EAST);
+        bar.add(song);
         JPanel info = new JPanel();
         info.setOpaque(false);
         info.setLayout(new BoxLayout(info, BoxLayout.Y_AXIS));
-        JPanel trackDetails = new JPanel(new GridLayout(2, 1));
-        trackDetails.setOpaque(false);
-        trackDetails.setAlignmentX(Component.LEFT_ALIGNMENT);
-        trackDetails.add(nowTitle);
-        trackDetails.add(nowSubtitle);
-        trackDetails.setMaximumSize(new Dimension(Integer.MAX_VALUE, trackDetails.getPreferredSize().height));
-        info.add(trackDetails);
-        info.add(Box.createVerticalStrut(7));
-        JPanel progress = new JPanel(new BorderLayout());
+        JPanel progress = new JPanel(new BorderLayout(8, 0));
         progress.setOpaque(false);
         DesktopTheme.slider(seek);
         seek.setEnabled(false);
@@ -425,17 +643,16 @@ public final class SwaraDesktop {
         progress.add(seek, BorderLayout.CENTER);
         progress.add(elapsed, BorderLayout.WEST);
         progress.add(duration, BorderLayout.EAST);
-        info.add(progress);
         seek.addChangeListener(event -> {
             if (!updatingSeek && !seek.getValueIsAdjusting() && durationSeconds > 0) {
                 command("seek", seek.getValue() * durationSeconds / seek.getMaximum(), "absolute+exact");
             }
         });
 
-        JPanel transport = new JPanel(new FlowLayout(FlowLayout.CENTER, 6, 6));
+        JPanel transport = new JPanel(new DesktopTheme.WrapLayout(FlowLayout.CENTER, 6, 6));
         transport.setOpaque(false);
-        JButton previous = new JButton("⏮");
-        JButton next = new JButton("⏭");
+        JButton previous = previousButton;
+        JButton next = nextButton;
         previous.setToolTipText("Previous track");
         next.setToolTipText("Next track");
         shuffle.setToolTipText("Shuffle queue");
@@ -453,16 +670,23 @@ public final class SwaraDesktop {
                 default -> "Repeat off.";
             });
         });
-        for (JButton control : List.of(shuffle, previous, play, next, repeat)) {
-            DesktopTheme.button(control, control == play);
-            transport.add(control);
-        }
+        play.setToolTipText("Play");
+        Symbols.apply(shuffle, text -> Symbols.SHUFFLE, 20, false);
+        Symbols.apply(previous, text -> Symbols.PREVIOUS, 28, false);
+        Symbols.apply(play, text -> text.equals("▶") ? Symbols.PLAY : Symbols.PAUSE, 26, true);
+        Symbols.apply(next, text -> Symbols.NEXT, 28, false);
+        Symbols.apply(repeat, text -> text.endsWith("1") ? Symbols.REPEAT_ONE : Symbols.REPEAT, 20, false);
+        for (JButton control : List.of(shuffle, previous, play, next, repeat)) transport.add(control);
         info.add(transport);
+        info.add(progress);
+        bar.add(info);
 
-        JPanel options = new JPanel(new FlowLayout(FlowLayout.CENTER, 5, 2));
+        JPanel options = new JPanel(new DesktopTheme.WrapLayout(FlowLayout.RIGHT, 2, 2));
         options.setOpaque(false);
         JButton timer = new JButton("Sleep timer");
         JButton equalizer = new JButton("EQ");
+        JButton widget = new JButton("Mini player");
+        widget.addActionListener(event -> showMiniPlayer());
         timer.addActionListener(event -> setSleepTimer());
         equalizer.addActionListener(event -> setEqualizer());
         korokae.setToolTipText("Reduce vocals with Swara’s Korokae model");
@@ -472,14 +696,26 @@ public final class SwaraDesktop {
             Track current = playingTrack;
             if (current != null) beginTrack(current, positionSeconds);
         });
-        for (JButton button : List.of(korokae, stop, timer, equalizer)) {
-            DesktopTheme.button(button, false);
-            options.add(button);
-        }
-        info.add(options);
-
+        equalizer.setToolTipText("Equalizer");
+        output.setToolTipText("Play on this PC or a paired phone");
+        timer.setToolTipText("Sleep timer");
+        stop.setToolTipText("Stop");
+        widget.setToolTipText("Mini player");
+        expand.setToolTipText("Expanded player");
+        expand.addActionListener(event -> setExpanded(!expanded));
+        Symbols.apply(korokae, text -> Symbols.MIC, 18, false);
+        Symbols.apply(equalizer, text -> Symbols.EQUALIZER, 18, false);
+        Symbols.apply(output, text -> Symbols.SPEAKER, 18, false);
+        Symbols.apply(timer, text -> Symbols.TIMER, 18, false);
+        Symbols.apply(stop, text -> Symbols.STOP, 18, false);
+        Symbols.apply(widget, text -> Symbols.MINI, 18, false);
+        Symbols.apply(expand, text -> expanded ? Symbols.COLLAPSE : Symbols.EXPAND, 22, false);
+        for (JButton button : List.of(korokae, equalizer, output, timer, stop, widget, expand)) options.add(button);
+        JPanel extras = new JPanel();
+        extras.setOpaque(false);
+        extras.setLayout(new BoxLayout(extras, BoxLayout.Y_AXIS));
+        extras.add(options);
         JPanel volumeRow = new JPanel(new BorderLayout(9, 0));
-        volumeRow.setBorder(new EmptyBorder(7, 25, 0, 25));
         volumeRow.setOpaque(false);
         DesktopTheme.slider(volume);
         volume.getAccessibleContext().setAccessibleName("Volume");
@@ -491,26 +727,24 @@ public final class SwaraDesktop {
         });
         volumeRow.add(DesktopTheme.label("Volume", 12, Font.PLAIN, DesktopTheme.MUTED), BorderLayout.WEST);
         volumeRow.add(volume, BorderLayout.CENTER);
-        DesktopTheme.button(output, false);
-        output.setToolTipText("Play on this PC or a paired phone");
+        extras.add(volumeRow);
         output.addActionListener(event -> chooseOutput());
-        volumeRow.add(output, BorderLayout.EAST);
-        info.add(volumeRow);
-        panel.add(info, BorderLayout.SOUTH);
-        return panel;
+        bar.add(extras);
+        return bar;
     }
 
     private void addNavigation(JPanel panel, String label, Page target) {
         JButton button = new JButton(label);
-        DesktopTheme.button(button, false);
-        button.addActionListener(event -> showPage(target));
+        DesktopTheme.link(button);
+        button.addActionListener(event -> { showPage(target); refreshPlaylistLinks(); });
         navigationButtons.put(target, button);
-        panel.add(button);
+        row(panel, button);
     }
 
     private void showPage(Page target) {
         page = target;
-        pageTitle.setText(target.title);
+        pageTitle.setText(target == Page.PLAYLIST ? currentPlaylist : target.title);
+        hero.seed(pageTitle.getText());
         search.setVisible(target == Page.SEARCH);
         navigationButtons.forEach((item, button) -> button.getModel().setSelected(item == target));
         refreshTracks();
@@ -534,8 +768,13 @@ public final class SwaraDesktop {
             }
             case LIBRARY -> allTracks();
             case FAVORITES -> allTracks().stream().filter(track -> favorites.contains(track.key())).toList();
-            case SEARCH -> allTracks().stream().filter(track -> track.label().toLowerCase(Locale.ROOT).contains(query)).toList();
+            case SEARCH -> allTracks().stream().filter(track -> Match.matches(track.label(), query)).toList();
             case QUEUE -> List.copyOf(queue);
+            case PLAYLIST -> {
+                List<Track> all = allTracks();
+                yield state.playlists().getOrDefault(currentPlaylist, List.of()).stream()
+                        .flatMap(key -> all.stream().filter(t -> t.key().equals(key)).limit(1)).toList();
+            }
         };
         Track selected = tracks.getSelectedValue();
         library.clear();
@@ -546,6 +785,7 @@ public final class SwaraDesktop {
             case LIBRARY -> local.size() + " on this PC · " + phone.size() + " from your phone";
             case SEARCH -> visible.size() + (visible.size() == 1 ? " match" : " matches");
             case FAVORITES -> visible.size() + (visible.size() == 1 ? " favorite" : " favorites");
+            case PLAYLIST -> visible.size() + (visible.size() == 1 ? " song" : " songs");
             case QUEUE -> vibeEnabled ? "Vibe is on" : visible.size() + (visible.size() == 1 ? " song" : " songs");
         });
         libraryContent.show(libraryView, visible.isEmpty() ? "empty" : "tracks");
@@ -560,13 +800,16 @@ public final class SwaraDesktop {
             case FAVORITES -> "No favorites yet";
             case SEARCH -> "No matching tracks";
             case QUEUE -> "The queue is empty";
+            case PLAYLIST -> "This playlist is empty";
         });
-        emptyHint.setText(switch (page) {
+        String hint = switch (page) {
             case HOME, LIBRARY -> "Open a folder on this PC or browse a paired phone.";
             case FAVORITES -> "Tap the heart on a song to save it here.";
             case SEARCH -> "Try a different title or folder name.";
             case QUEUE -> "Play a song or add it to the queue.";
-        });
+            case PLAYLIST -> "Right-click a song and choose Add to playlist.";
+        };
+        emptyHint.setText("<html><div style='text-align:center;width:" + DesktopTheme.px(180) + "px'>" + hint + "</div></html>");
         emptyAction.setText(page == Page.HOME || page == Page.LIBRARY ? "Open music folder" : "Browse library");
         emptyAction.setVisible(page != Page.SEARCH);
     }
@@ -739,6 +982,9 @@ public final class SwaraDesktop {
             state.playlists().remove(choice);
         }
         state.save();
+        if (page == Page.PLAYLIST && !state.playlists().containsKey(currentPlaylist)) showPage(Page.LIBRARY);
+        refreshPlaylistLinks();
+        refreshTracks();
     }
 
     private void chooseFolder() {
@@ -931,7 +1177,75 @@ public final class SwaraDesktop {
         share.setText("Share PC library");
     }
 
+    private static final Path PAIRING = Path.of(System.getProperty("user.home"), ".swara", "phone.key");
+
+    /** Tries the remembered phone first, then looks for it elsewhere on the same network. */
     private void connectToPhone() {
+        if (!Files.isRegularFile(PAIRING)) {
+            pairWithCode();
+            return;
+        }
+        connect.setEnabled(false);
+        status.setText("Looking for your phone…");
+        new SwingWorker<LanLibrary.Peer, Void>() {
+            private List<Track> found;
+
+            @Override protected LanLibrary.Peer doInBackground() throws Exception {
+                String saved = Files.readString(PAIRING);
+                LanLibrary.Peer peer = LanLibrary.Peer.restore(saved, null);
+                List<LanLibrary.Track> listed;
+                try {
+                    listed = peer.list();
+                    if (listed.isEmpty()) throw new IOException("No answer.");
+                } catch (IOException moved) {
+                    peer = Discovery.find(saved);
+                    listed = peer.list();
+                }
+                LanLibrary.Peer connected = peer;
+                found = listed.stream().map(t -> new Track(t.title, null, connected, t)).toList();
+                return connected;
+            }
+
+            @Override protected void done() {
+                connect.setEnabled(true);
+                try {
+                    paired(get(), found);
+                } catch (ExecutionException e) {
+                    status.setText("Phone not found.");
+                    if (JOptionPane.showConfirmDialog(window,
+                            "Start sharing on your phone. Pair with a new code instead?", "Phone not found",
+                            JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) pairWithCode();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }.execute();
+    }
+
+    private void paired(LanLibrary.Peer peer, List<Track> found) {
+        phone = found;
+        pairedPhone = peer;
+        thumbnails.keySet().removeIf(key -> key.startsWith("phone:"));
+        showPage(Page.LIBRARY);
+        status.setText("Phone connected.");
+        try {
+            Files.createDirectories(PAIRING.getParent());
+            Files.deleteIfExists(PAIRING);
+            try {
+                Files.createFile(PAIRING, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                        java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")));
+            } catch (UnsupportedOperationException windows) {
+                Files.createFile(PAIRING);
+            }
+            Files.writeString(PAIRING, peer.save());
+        } catch (IOException e) {
+            status.setText("Phone connected, but the pairing could not be saved.");
+        }
+        phonePanel.start();
+        syncListening(null);
+    }
+
+    private void pairWithCode() {
         var addressField = new javax.swing.JTextField(16);
         var codeField = new javax.swing.JTextField(8);
         int action = JOptionPane.showConfirmDialog(window,
@@ -952,11 +1266,7 @@ public final class SwaraDesktop {
             @Override protected void done() {
                 connect.setEnabled(true);
                 try {
-                    phone = get();
-                    pairedPhone = peer;
-                    thumbnails.keySet().removeIf(key -> key.startsWith("phone:"));
-                    showPage(Page.LIBRARY);
-                    status.setText("Phone library loaded.");
+                    paired(peer, get());
                 } catch (ExecutionException e) {
                     status.setText("Could not open phone library. " + e.getCause().getMessage());
                 } catch (InterruptedException e) {
@@ -1108,7 +1418,10 @@ public final class SwaraDesktop {
     private void beginTrack(Track track, double startSeconds) {
         stopPlayback();
         playingTrack = track;
+        playingArtist = "";
+        playingAlbum = "";
         nowTitle.setText(track.title());
+        followPlaying();
         nowSubtitle.setText(track.subtitle());
         if (page == Page.QUEUE) refreshTracks();
         if (track.path() != null) {
@@ -1161,6 +1474,13 @@ public final class SwaraDesktop {
                 updateControls();
             }
         }.execute();
+    }
+
+    /** Keeps the list pointing at whatever is playing, however the song was started. */
+    private void followPlaying() {
+        tracks.setSelectedValue(playingTrack, true);
+        tracks.repaint();
+        updateControls();
     }
 
     private void preparePlayback(Path path, Track track, boolean temporary, double startSeconds) {
@@ -1216,8 +1536,8 @@ public final class SwaraDesktop {
             play.setText("Ⅱ");
             play.setToolTipText("Pause");
             status.setText("Playing " + track.title());
+            disc.show(track.key(), null);
             loadArtwork(track, session, stream);
-            disc.spinning(true);
             session.process.onExit().thenRun(() -> {
                 if (temporary) deleteTrack(path);
                 if (stream != null) stream.close();
@@ -1225,7 +1545,6 @@ public final class SwaraDesktop {
                     if (player != session) return;
                     player = null;
                     if (activeStream == stream) activeStream = null;
-                    disc.spinning(false);
                     play.setText("▶");
                     play.setToolTipText("Play");
                     seek.setEnabled(false);
@@ -1239,7 +1558,7 @@ public final class SwaraDesktop {
                             moveQueue(1, true);
                         }
                     } else {
-                        status.setText("Could not play " + track.title());
+                        status.setText("Could not play " + track.title() + " · details in " + MpvSession.LOG);
                     }
                 });
             });
@@ -1264,7 +1583,7 @@ public final class SwaraDesktop {
 
             @Override protected void done() {
                 if (player != session) return;
-                try { disc.artwork(get()); } catch (ExecutionException ignored) {
+                try { disc.show(track.key(), get()); } catch (ExecutionException ignored) {
                 } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             }
         }.execute();
@@ -1296,6 +1615,8 @@ public final class SwaraDesktop {
                         String artist = metadata.optString("artist", metadata.optString("ARTIST", ""));
                         String album = metadata.optString("album", metadata.optString("ALBUM", ""));
                         if (!title.isBlank()) nowTitle.setText(title);
+                        playingArtist = artist;
+                        playingAlbum = album;
                         if (!artist.isBlank() || !album.isBlank()) {
                             nowSubtitle.setText(artist.isBlank() ? album : album.isBlank() ? artist : artist + " · " + album);
                         }
@@ -1311,9 +1632,22 @@ public final class SwaraDesktop {
 
     private void updateProgress(Object now, Object total, boolean paused) {
         double current = now instanceof Number n ? n.doubleValue() : 0;
+        long tick = System.nanoTime();
+        double advanced = current - positionSeconds;
+        if (!paused && playingTrack != null && listenedAt != 0 && advanced > 0 && advanced < 3) {
+            double heard = Math.min(advanced, (tick - listenedAt) / 1e9);
+            if (!playingTrack.equals(countedTrack)) {
+                countedTrack = playingTrack;
+                countedSeconds = 0;
+            }
+            // A play counts once, after 30 seconds of listening.
+            boolean newPlay = countedSeconds < 30 && countedSeconds + heard >= 30;
+            countedSeconds += heard;
+            listening.add(playingTrack.title(), playingArtist, playingAlbum, heard, newPlay);
+        }
+        listenedAt = paused ? 0 : tick;
         positionSeconds = current;
         durationSeconds = total instanceof Number n ? n.doubleValue() : 0;
-        disc.spinning(player != null && !paused);
         play.setText(paused ? "▶" : "Ⅱ");
         play.setToolTipText(paused ? "Resume" : "Pause");
         if (!seek.getValueIsAdjusting()) {
@@ -1391,7 +1725,8 @@ public final class SwaraDesktop {
             activeStream = null;
         }
         playingTrack = null;
-        disc.artwork(null);
+        tracks.repaint();
+        disc.show("Swara", null);
         updateProgress(null, null, true);
         nowTitle.setText("Nothing playing");
         nowSubtitle.setText("Select a song to play");
