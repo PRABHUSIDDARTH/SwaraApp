@@ -2,6 +2,7 @@ package com.psthetech.swara.ui.sharing;
 
 import com.psthetech.swara.SwaraApplication;
 import com.psthetech.swara.data.db.AppDatabase;
+import com.psthetech.swara.data.db.entity.FavoriteSong;
 import com.psthetech.swara.data.db.entity.Playlist;
 import com.psthetech.swara.data.db.entity.PlaylistSong;
 import com.psthetech.swara.data.repository.PlaylistArtworkStore;
@@ -58,6 +59,20 @@ final class PeerPlaylists {
                     long songId = Long.parseLong(operation.getString("song"));
                     repository.removeSongFromPlaylist(id, songId);
                     break;
+                case "favorite":
+                    if (song != null) SwaraApplication.getInstance().getDbExecutor().execute(() -> {
+                        if (!db.favoriteDao().isFavorite(song.getId())) {
+                            db.favoriteDao().addFavorite(new FavoriteSong(song.getId(), song.getTitle(),
+                                    song.getArtist(), song.getAlbum(), song.getAlbumId(), song.getDuration(),
+                                    System.currentTimeMillis()));
+                        }
+                    });
+                    break;
+                case "unfavorite":
+                    long favorite = Long.parseLong(operation.getString("song"));
+                    SwaraApplication.getInstance().getDbExecutor()
+                            .execute(() -> db.favoriteDao().removeFavoriteById(favorite));
+                    break;
                 case "list":
                     break;
                 default:
@@ -88,6 +103,8 @@ final class PeerPlaylists {
             }
             playlists.put(new JSONObject().put("id", playlist.id).put("name", playlist.name).put("songs", ids));
         }
-        return new JSONObject().put("playlists", playlists).toString();
+        JSONArray favorites = new JSONArray();
+        for (FavoriteSong item : db.favoriteDao().getAllFavorites()) favorites.put(Long.toString(item.id));
+        return new JSONObject().put("playlists", playlists).put("favorites", favorites).toString();
     }
 }

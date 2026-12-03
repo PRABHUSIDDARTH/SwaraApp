@@ -29,6 +29,8 @@ final class PhonePlaylists {
     });
     private final Timer poll = new Timer(10_000, event -> refresh());
     private List<Playlist> playlists = List.of();
+    /** Receives the phone's favorite song ids after every reply that has them. */
+    java.util.function.Consumer<java.util.Set<String>> favorites = ids -> {};
 
     PhonePlaylists(Supplier<LanLibrary.Peer> peer, Runnable changed, java.util.function.Consumer<String> problem) {
         this.peer = peer;
@@ -57,13 +59,24 @@ final class PhonePlaylists {
     void add(long id, String song) { send(new JSONObject().put("op", "add").put("id", id).put("song", song), true); }
     void remove(long id, String song) { send(new JSONObject().put("op", "remove").put("id", id).put("song", song), true); }
 
+    void favorite(String song, boolean on) {
+        send(new JSONObject().put("op", on ? "favorite" : "unfavorite").put("song", song), true);
+    }
+
     private void send(JSONObject operation, boolean userAction) {
         LanLibrary.Peer target = peer.get();
         if (target == null || io.isShutdown()) return;
         io.execute(() -> {
             try {
-                List<Playlist> fresh = parse(target.playlists(operation.toString()));
+                String reply = target.playlists(operation.toString());
+                List<Playlist> fresh = parse(reply);
+                JSONArray liked = new JSONObject(reply).optJSONArray("favorites");
                 SwingUtilities.invokeLater(() -> {
+                    if (liked != null) {
+                        java.util.Set<String> ids = new java.util.HashSet<>();
+                        for (int i = 0; i < liked.length(); i++) ids.add(liked.getString(i));
+                        favorites.accept(ids);
+                    }
                     if (!fresh.equals(playlists)) {
                         playlists = fresh;
                         changed.run();

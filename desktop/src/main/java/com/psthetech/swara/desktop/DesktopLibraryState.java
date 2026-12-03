@@ -19,6 +19,8 @@ final class DesktopLibraryState {
     private final Map<String, List<String>> playlists = new LinkedHashMap<>();
     private String folder;
     private int volume = 85;
+    private boolean favoritesMerged;
+    private JSONObject session;
 
     DesktopLibraryState() {
         if (!Files.isRegularFile(file)) return;
@@ -27,6 +29,8 @@ final class DesktopLibraryState {
             folder = data.optString("folder", null);
             volume = Math.max(0, Math.min(100, data.optInt("volume", 85)));
             favorites.addAll(strings(data.optJSONArray("favorites")));
+            favoritesMerged = data.optBoolean("favoritesMerged");
+            session = data.optJSONObject("session");
             recent.addAll(strings(data.optJSONArray("recent")));
             JSONObject lists = data.optJSONObject("playlists");
             if (lists != null) lists.keySet().forEach(name -> playlists.put(name, strings(lists.optJSONArray(name))));
@@ -50,6 +54,12 @@ final class DesktopLibraryState {
     void folder(Path path) { folder = path.toString(); save(); }
     void volume(int value) { volume = value; save(); }
 
+    boolean favoritesMerged() { return favoritesMerged; }
+    void favoritesMerged(boolean value) { favoritesMerged = value; save(); }
+    /** The queue as it was last left, or null. */
+    JSONObject session() { return session; }
+    void session(JSONObject value) { session = value; save(); }
+
     void played(String key) {
         recent.remove(key);
         recent.add(0, key);
@@ -63,7 +73,8 @@ final class DesktopLibraryState {
             Files.createDirectories(file.getParent());
             temp = Files.createTempFile(file.getParent(), "library-", ".json");
             Files.writeString(temp, new JSONObject().put("folder", folder).put("favorites", favorites)
-                    .put("recent", recent).put("playlists", playlists).put("volume", volume).toString(2));
+                    .put("recent", recent).put("playlists", playlists).put("volume", volume)
+                    .put("favoritesMerged", favoritesMerged).put("session", session).toString(2));
             try {
                 Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
                         java.nio.file.StandardCopyOption.ATOMIC_MOVE);

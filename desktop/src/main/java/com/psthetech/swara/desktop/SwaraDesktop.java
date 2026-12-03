@@ -121,7 +121,11 @@ public final class SwaraDesktop {
     private final KorokaeRenderer vocalRemoval = new KorokaeRenderer();
     private boolean karaokeEnabled;
     private final AudioSimilarity similarity = new AudioSimilarity();
-    private final javax.swing.Timer poll = new javax.swing.Timer(500, event -> pollPlayer());
+    private final javax.swing.Timer poll = new javax.swing.Timer(500, event -> {
+        rememberSession();
+        if (this.mediaKeys != null) this.mediaKeys.update();
+        pollPlayer();
+    });
     private final java.util.concurrent.ExecutorService playerIo = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
         Thread worker = new Thread(r, "swara-desktop-player");
         worker.setDaemon(true);
@@ -148,6 +152,13 @@ public final class SwaraDesktop {
     private boolean fetching;
     private boolean updatingSeek;
     private boolean shuffled;
+    private MediaKeys mediaKeys;
+    /** A restored song waiting for Play; nothing sounds on its own. */
+    private Track resumeTrack;
+    private double resumeSeconds;
+    /** True while some of the saved queue is still unavailable, for example phone songs. */
+    private boolean restorePending = true;
+    private String rememberedSession = "";
     private boolean analyzing;
     private int repeatMode;
     private boolean sleepAtTrackEnd;
@@ -370,6 +381,8 @@ public final class SwaraDesktop {
         window.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         window.addWindowListener(new WindowAdapter() {
             @Override public void windowClosed(WindowEvent event) {
+                rememberSession();
+                if (mediaKeys != null) mediaKeys.close();
                 listening.save();
                 stopPlayback();
                 voiceRequest++;
@@ -389,6 +402,7 @@ public final class SwaraDesktop {
         window.setLocationByPlatform(true);
         window.setVisible(true);
         poll.start();
+        mediaKeys = new MediaKeys(mediaPlayer());
         String savedFolder = state.folder();
         if (savedFolder != null && Files.isDirectory(Path.of(savedFolder))) loadFolder(Path.of(savedFolder));
     }
@@ -995,10 +1009,10 @@ public final class SwaraDesktop {
 
     private void updateControls() {
         Track selected = tracks.getSelectedValue();
-        play.setEnabled(selected != null || player != null);
+        play.setEnabled(selected != null || player != null || resumeTrack != null);
         stop.setEnabled(player != null || fetching);
         favorite.setEnabled(selected != null || playingTrack != null);
-        Track target = playingTrack != null ? playingTrack : selected;
+        Track target = playingTrack != null ? playingTrack : resumeTrack != null ? resumeTrack : selected;
         favorite.setText(target != null && favorites.contains(target.key()) ? "♥" : "♡");
         similar.setEnabled(vibeEnabled || (!analyzing && (playingTrack != null || selected != null)));
         share.setEnabled(server != null || !local.isEmpty());
@@ -1124,9 +1138,41 @@ public final class SwaraDesktop {
     }
 
     private void toggleFavorite(Track track) {
-        if (!favorites.remove(track.key())) favorites.add(track.key());
+        boolean on = !favorites.remove(track.key());
+        if (on) favorites.add(track.key());
         state.save();
+        // The phone owns favorites for its own songs.
+        if (track.remote() != null) phonePlaylists.favorite(track.remote().id, on);
         refreshTracks();
+        updateControls();
+    }
+
+    /** Makes the hearts on phone songs match the phone. */
+    private void mirrorFavorites(Set<String> liked) {
+        if (!state.favoritesMerged()) {
+            // First time only: send over phone songs hearted on this PC before favorites synced.
+            for (Track track : phone) {
+                if (favorites.contains(track.key()) && !liked.contains(track.remote().id)) {
+                    phonePlaylists.favorite(track.remote().id, true);
+                }
+            }
+            state.favoritesMerged(true);
+            phonePlaylists.refresh();
+            return;
+        }
+        Set<String> wanted = new java.util.HashSet<>();
+        Set<String> known = new java.util.HashSet<>();
+        for (Track track : phone) {
+            known.add(track.key());
+            if (liked.contains(track.remote().id)) wanted.add(track.key());
+        }
+        boolean changed = favorites.removeIf(key -> known.contains(key) && !wanted.contains(key));
+        for (String key : wanted) changed |= favorites.add(key);
+        if (!changed) return;
+        state.save();
+        if (page == Page.FAVORITES) refreshTracks();
+        tracks.repaint();
+        updateControls();
     }
 
     private void playlists() {
@@ -1198,6 +1244,7 @@ public final class SwaraDesktop {
                     describeLocal(found);
                     state.folder(folder);
                     showPage(Page.LIBRARY);
+                    restoreSession();
                     status.setText(found.size() + " tracks in " + folder);
                 } catch (ExecutionException e) {
                     status.setText("Could not scan this folder. " + e.getCause().getMessage());
@@ -1423,7 +1470,9 @@ public final class SwaraDesktop {
             status.setText("Phone connected, but the pairing could not be saved.");
         }
         phonePanel.start();
+        phonePlaylists.favorites = this::mirrorFavorites;
         phonePlaylists.start();
+        restoreSession();
         refreshPlaylistLinks();
         syncListening(null);
     }
@@ -1540,9 +1589,82 @@ public final class SwaraDesktop {
         }.execute();
     }
 
+    private MediaKeys.Player mediaPlayer() {
+        return new MediaKeys.Player() {
+            @Override public MediaKeys.Now now() {
+                Track current = playingTrack != null ? playingTrack : resumeTrack;
+                // The play button's symbol is what the window shows, so the panel follows it.
+                String state = player != null ? play.getText().equals("▶") ? "Paused" : "Playing"
+                        : current == null ? "Stopped" : "Paused";
+                return new MediaKeys.Now(state, current == null ? "" : nowTitle.getText(), playingArtist,
+                        playingAlbum, player == null ? 0 : (long) (durationSeconds * 1e6));
+            }
+            @Override public long positionMicros() { return player == null ? 0 : (long) (positionSeconds * 1e6); }
+            @Override public void playPause() { playOrPause(); }
+            @Override public void play() { if (player == null || play.getText().equals("▶")) playOrPause(); }
+            @Override public void pause() { if (player != null && !play.getText().equals("▶")) playOrPause(); }
+            @Override public void next() { moveQueue(1, false); }
+            @Override public void previous() { moveQueue(-1, false); }
+            @Override public void raise() { window.setVisible(true); window.toFront(); }
+        };
+    }
+
+    private void rememberSession() {
+        // Do not overwrite the saved queue while part of it is still waiting to be restored.
+        if (restorePending && playingTrack == null) return;
+        Track current = playingTrack != null ? playingTrack : resumeTrack;
+        if (current == null || queue.isEmpty()) return;
+        double at = playingTrack != null ? positionSeconds : resumeSeconds;
+        var saved = new org.json.JSONObject()
+                .put("queue", new org.json.JSONArray(queue.stream().map(Track::key).toList()))
+                .put("current", current.key())
+                // Whole steps of five seconds, so the file is not rewritten twice a second.
+                .put("seconds", (long) (at / 5) * 5)
+                .put("shuffle", shuffled)
+                .put("repeat", repeatMode);
+        String text = saved.toString();
+        if (text.equals(rememberedSession)) return;
+        rememberedSession = text;
+        state.session(saved);
+    }
+
+    private void restoreSession() {
+        var saved = state.session();
+        if (!restorePending || saved == null || player != null || fetching) return;
+        var available = new java.util.HashMap<String, Track>();
+        for (Track track : allTracks()) available.putIfAbsent(track.key(), track);
+        var keys = saved.optJSONArray("queue");
+        var found = new ArrayList<Track>();
+        for (int i = 0; keys != null && i < keys.length(); i++) {
+            Track track = available.get(keys.optString(i));
+            if (track != null) found.add(track);
+        }
+        Track current = available.get(saved.optString("current"));
+        if (current == null) return;
+        restorePending = found.size() < keys.length();
+        queue.clear();
+        queue.addAll(found);
+        shuffled = saved.optBoolean("shuffle");
+        shuffle.getModel().setSelected(shuffled);
+        repeatMode = Math.floorMod(saved.optInt("repeat"), 3);
+        repeat.getModel().setSelected(repeatMode != 0);
+        repeat.setText(repeatMode == 1 ? "↻ 1" : "↻");
+        resumeTrack = current;
+        resumeSeconds = saved.optDouble("seconds", 0);
+        nowTitle.setText(current.title());
+        nowSubtitle.setText(current.subtitle());
+        tracks.setSelectedValue(current, true);
+        disc.show(current.key(), null);
+        status.setText("Press play to continue where you left off.");
+        updateControls();
+    }
+
     private void playOrPause() {
         if (player != null) {
             command("cycle", "pause");
+        } else if (resumeTrack != null
+                && (tracks.getSelectedValue() == null || resumeTrack.equals(tracks.getSelectedValue()))) {
+            beginTrack(resumeTrack, resumeSeconds);
         } else {
             playSelected();
         }
@@ -1581,7 +1703,7 @@ public final class SwaraDesktop {
 
     private void moveQueue(int step, boolean automatic) {
         if (queue.isEmpty()) return;
-        int index = queue.indexOf(playingTrack);
+        int index = queue.indexOf(playingTrack != null ? playingTrack : resumeTrack);
         if (automatic && repeatMode == 1 && index >= 0) {
             beginTrack(queue.get(index));
             return;
@@ -1600,6 +1722,9 @@ public final class SwaraDesktop {
 
     private void beginTrack(Track track, double startSeconds) {
         stopPlayback();
+        resumeTrack = null;
+        restorePending = false;
+        positionSeconds = startSeconds;
         playingTrack = track;
         playingArtist = "";
         playingAlbum = "";
