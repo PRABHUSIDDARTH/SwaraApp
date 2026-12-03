@@ -44,7 +44,8 @@ public final class SwaraDesktop {
     private static final Set<String> AUDIO = Set.of(
             "aac", "aiff", "alac", "flac", "m4a", "mp3", "ogg", "opus", "wav", "wma");
     private enum Page {
-        HOME("Home"), LIBRARY("Library"), SEARCH("Search"), FAVORITES("Favorites"), QUEUE("Queue"), PLAYLIST("Playlist");
+        HOME("Home"), LIBRARY("Library"), SEARCH("Search"), FAVORITES("Favorites"), QUEUE("Queue"), PLAYLIST("Playlist"),
+        PHONE_PLAYLIST("Phone playlist");
         final String title;
         Page(String title) { this.title = title; }
     }
@@ -79,6 +80,9 @@ public final class SwaraDesktop {
     private final DesktopTheme.Hero hero = new DesktopTheme.Hero();
     private final JPanel playlistLinks = new JPanel();
     private String currentPlaylist;
+    private long currentPhonePlaylist;
+    private final PhonePlaylists phonePlaylists = new PhonePlaylists(() -> this.pairedPhone,
+            this::phonePlaylistsChanged, this::showPlaylistProblem);
     private MiniPlayer mini;
     private String playingArtist = "";
     private String playingAlbum = "";
@@ -356,6 +360,7 @@ public final class SwaraDesktop {
                 if (server != null) server.close();
                 if (mini != null) mini.dispose();
                 phonePanel.stop();
+                phonePlaylists.stop();
             }
         });
         showPage(Page.HOME);
@@ -389,6 +394,63 @@ public final class SwaraDesktop {
         menu.add(item);
     }
 
+    private void addPhonePlaylistLinks() {
+        row(playlistLinks, DesktopTheme.label("On your phone", 11, Font.PLAIN, DesktopTheme.MUTED));
+        for (PhonePlaylists.Playlist playlist : phonePlaylists.all()) {
+            JButton link = new JButton(playlist.name());
+            link.putClientProperty("html.disable", true);
+            DesktopTheme.link(link);
+            link.setToolTipText("Right-click to rename or delete");
+            link.getModel().setSelected(page == Page.PHONE_PLAYLIST && playlist.id() == currentPhonePlaylist);
+            link.addActionListener(event -> {
+                currentPhonePlaylist = playlist.id();
+                showPage(Page.PHONE_PLAYLIST);
+                refreshPlaylistLinks();
+                phonePlaylists.refresh();
+            });
+            var menu = new javax.swing.JPopupMenu();
+            menu.add("Rename").addActionListener(event -> {
+                String name = askName("Rename playlist", playlist.name());
+                if (name != null) phonePlaylists.rename(playlist.id(), name);
+            });
+            menu.add("Delete").addActionListener(event -> {
+                if (JOptionPane.showConfirmDialog(window, "Delete this playlist from your phone?", "Delete playlist",
+                        JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) phonePlaylists.delete(playlist.id());
+            });
+            link.setComponentPopupMenu(menu);
+            row(playlistLinks, link);
+        }
+        JButton create = new JButton("+ New playlist");
+        DesktopTheme.link(create);
+        create.addActionListener(event -> {
+            String name = askName("New phone playlist", "");
+            if (name != null) phonePlaylists.create(name, "");
+        });
+        row(playlistLinks, create);
+    }
+
+    private String askName(String title, String current) {
+        String name = (String) JOptionPane.showInputDialog(window, "Playlist name", title,
+                JOptionPane.PLAIN_MESSAGE, null, null, current);
+        return name == null || name.isBlank() ? null : name.trim();
+    }
+
+    private void phonePlaylistsChanged() {
+        if (page == Page.PHONE_PLAYLIST) {
+            PhonePlaylists.Playlist open = phonePlaylists.get(currentPhonePlaylist);
+            if (open == null) showPage(Page.LIBRARY);
+            else {
+                pageTitle.setText(open.name());
+                refreshTracks();
+            }
+        }
+        refreshPlaylistLinks();
+    }
+
+    private void showPlaylistProblem(String message) {
+        status.setText(message);
+    }
+
     private void refreshPlaylistLinks() {
         playlistLinks.removeAll();
         for (String name : state.playlists().keySet()) {
@@ -402,6 +464,7 @@ public final class SwaraDesktop {
             });
             row(playlistLinks, link);
         }
+        if (pairedPhone != null) addPhonePlaylistLinks();
         playlistLinks.revalidate();
         playlistLinks.repaint();
     }
@@ -598,6 +661,26 @@ public final class SwaraDesktop {
             }));
             menu.add(into);
         }
+        if (track.remote() != null && pairedPhone != null) {
+            String song = track.remote().id;
+            var into = new javax.swing.JMenu("Add to phone playlist");
+            for (PhonePlaylists.Playlist playlist : phonePlaylists.all()) {
+                var item = new javax.swing.JMenuItem();
+                item.putClientProperty("html.disable", true);
+                item.setText(playlist.name());
+                item.addActionListener(ignored -> phonePlaylists.add(playlist.id(), song));
+                into.add(item);
+            }
+            into.add("New playlist…").addActionListener(ignored -> {
+                String name = askName("New phone playlist", "");
+                if (name != null) phonePlaylists.create(name, song);
+            });
+            menu.add(into);
+            if (page == Page.PHONE_PLAYLIST) {
+                menu.add("Remove from this playlist")
+                        .addActionListener(ignored -> phonePlaylists.remove(currentPhonePlaylist, song));
+            }
+        }
         menu.show(tracks, event.getX(), event.getY());
     }
 
@@ -743,7 +826,9 @@ public final class SwaraDesktop {
 
     private void showPage(Page target) {
         page = target;
-        pageTitle.setText(target == Page.PLAYLIST ? currentPlaylist : target.title);
+        PhonePlaylists.Playlist onPhone = phonePlaylists.get(currentPhonePlaylist);
+        pageTitle.setText(target == Page.PLAYLIST ? currentPlaylist
+                : target == Page.PHONE_PLAYLIST && onPhone != null ? onPhone.name() : target.title);
         hero.seed(pageTitle.getText());
         search.setVisible(target == Page.SEARCH);
         navigationButtons.forEach((item, button) -> button.getModel().setSelected(item == target));
@@ -775,6 +860,11 @@ public final class SwaraDesktop {
                 yield state.playlists().getOrDefault(currentPlaylist, List.of()).stream()
                         .flatMap(key -> all.stream().filter(t -> t.key().equals(key)).limit(1)).toList();
             }
+            case PHONE_PLAYLIST -> {
+                PhonePlaylists.Playlist open = phonePlaylists.get(currentPhonePlaylist);
+                yield open == null ? List.<Track>of() : open.songs().stream()
+                        .flatMap(id -> phone.stream().filter(t -> t.remote().id.equals(id)).limit(1)).toList();
+            }
         };
         Track selected = tracks.getSelectedValue();
         library.clear();
@@ -786,6 +876,7 @@ public final class SwaraDesktop {
             case SEARCH -> visible.size() + (visible.size() == 1 ? " match" : " matches");
             case FAVORITES -> visible.size() + (visible.size() == 1 ? " favorite" : " favorites");
             case PLAYLIST -> visible.size() + (visible.size() == 1 ? " song" : " songs");
+            case PHONE_PLAYLIST -> visible.size() + (visible.size() == 1 ? " song" : " songs") + " · on your phone";
             case QUEUE -> vibeEnabled ? "Vibe is on" : visible.size() + (visible.size() == 1 ? " song" : " songs");
         });
         libraryContent.show(libraryView, visible.isEmpty() ? "empty" : "tracks");
@@ -800,7 +891,7 @@ public final class SwaraDesktop {
             case FAVORITES -> "No favorites yet";
             case SEARCH -> "No matching tracks";
             case QUEUE -> "The queue is empty";
-            case PLAYLIST -> "This playlist is empty";
+            case PLAYLIST, PHONE_PLAYLIST -> "This playlist is empty";
         });
         String hint = switch (page) {
             case HOME, LIBRARY -> "Open a folder on this PC or browse a paired phone.";
@@ -808,6 +899,7 @@ public final class SwaraDesktop {
             case SEARCH -> "Try a different title or folder name.";
             case QUEUE -> "Play a song or add it to the queue.";
             case PLAYLIST -> "Right-click a song and choose Add to playlist.";
+            case PHONE_PLAYLIST -> "Right-click a phone song and choose Add to phone playlist.";
         };
         emptyHint.setText("<html><div style='text-align:center;width:" + DesktopTheme.px(180) + "px'>" + hint + "</div></html>");
         emptyAction.setText(page == Page.HOME || page == Page.LIBRARY ? "Open music folder" : "Browse library");
@@ -1242,6 +1334,8 @@ public final class SwaraDesktop {
             status.setText("Phone connected, but the pairing could not be saved.");
         }
         phonePanel.start();
+        phonePlaylists.start();
+        refreshPlaylistLinks();
         syncListening(null);
     }
 

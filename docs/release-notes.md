@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Desktop and phone
+
+- New desktop layout, icon player bar, expanded disc view and mini player with pin.
+- Wrapped on desktop, one page per story, combining PC and phone listening.
+- A paired PC can view and edit the phone's playlists.
+- A paired PC reconnects without a code and can control the phone's player. **Forget computers**
+  in the phone's pairing dialog revokes this.
+- Fixed: slider click position, display scaling, and a window that stopped redrawing on Hyprland.
+
+Update both the phone and the PC app.
+
+### Offline privacy
+
 **Restart your phone after updating.**
 
 - Swara no longer requests the internet permission. A library the app uses (ONNX Runtime) had added
