@@ -19,7 +19,26 @@ final class AndroidSharingIdentity {
 
     private AndroidSharingIdentity() {}
 
-    static LanLibrary.Server serve(String address, LanLibrary.Source source) throws Exception {
+    private static final String TRUST = "swara_lan_trust";
+
+    /** The secret shared with paired computers, kept in app-private storage. */
+    private static byte[] trustedSecret(android.content.Context context) {
+        var prefs = context.getSharedPreferences(TRUST, android.content.Context.MODE_PRIVATE);
+        String saved = prefs.getString("secret", null);
+        if (saved != null) return android.util.Base64.decode(saved, android.util.Base64.NO_WRAP);
+        byte[] secret = new byte[32];
+        new java.security.SecureRandom().nextBytes(secret);
+        prefs.edit().putString("secret",
+                android.util.Base64.encodeToString(secret, android.util.Base64.NO_WRAP)).apply();
+        return secret;
+    }
+
+    static void forgetComputers(android.content.Context context) {
+        context.getSharedPreferences(TRUST, android.content.Context.MODE_PRIVATE).edit().clear().commit();
+    }
+
+    static LanLibrary.Server serve(android.content.Context context, String address, LanLibrary.Source source)
+            throws Exception {
         KeyStore keys = KeyStore.getInstance("AndroidKeyStore");
         keys.load(null);
         if (!keys.containsAlias(KEY_ALIAS)) {
@@ -50,6 +69,6 @@ final class AndroidSharingIdentity {
                 return KEY_ALIAS.equals(alias) ? privateKey : null;
             }
         }}, null, null);
-        return new LanLibrary.Server(tls, certificate, address, source);
+        return new LanLibrary.Server(tls, certificate, address, source, trustedSecret(context));
     }
 }

@@ -140,8 +140,14 @@ public final class PhoneSharingService extends Service {
             songs.put(id, song);
         }
         sharedSongs = songs;
-        return AndroidSharingIdentity.serve(address, new LanLibrary.Source() {
+        return AndroidSharingIdentity.serve(app, address, new LanLibrary.Source() {
             @Override public List<LanLibrary.Track> tracks() { return catalog; }
+            @Override public String player(int action, long value) throws IOException {
+                return remotePlayer(action, value);
+            }
+            @Override public String syncListening(String fromPc) throws IOException {
+                return com.psthetech.swara.wrapped.PeerListening.exchange(app, fromPc);
+            }
             @Override public InputStream open(String id) throws IOException {
                 Uri uri = sources.get(id);
                 return uri == null ? null : app.getContentResolver().openInputStream(uri);
@@ -230,6 +236,39 @@ public final class PhoneSharingService extends Service {
                 });
             }
         });
+    }
+
+    /** Runs on a sharing thread; the controller itself is only touched on the main thread. */
+    private String remotePlayer(int action, long value) throws IOException {
+        String[] state = new String[1];
+        boolean done = withPlayer(controller -> {
+            if (action == LanLibrary.TOGGLE) {
+                if (controller.isPlaying()) controller.pause();
+                else controller.play();
+            } else if (action == LanLibrary.NEXT) {
+                controller.seekToNext();
+            } else if (action == LanLibrary.PREVIOUS) {
+                controller.seekToPrevious();
+            } else if (action == LanLibrary.PAUSE) {
+                controller.pause();
+            } else if (action == LanLibrary.SEEK) {
+                controller.seekTo(Math.max(0, value));
+            }
+            var metadata = controller.getMediaMetadata();
+            try {
+                state[0] = new org.json.JSONObject()
+                        .put("title", metadata.title == null ? "" : metadata.title.toString())
+                        .put("artist", metadata.artist == null ? "" : metadata.artist.toString())
+                        .put("playing", controller.isPlaying())
+                        .put("positionMs", Math.max(0, controller.getCurrentPosition()))
+                        .put("durationMs", Math.max(0, controller.getDuration()))
+                        .toString();
+            } catch (org.json.JSONException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        if (!done || state[0] == null) throw new IOException("The phone player is unavailable.");
+        return state[0];
     }
 
     private boolean withPlayer(java.util.function.Consumer<androidx.media3.session.MediaController> action) {

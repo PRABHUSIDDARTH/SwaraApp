@@ -8,17 +8,57 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.plaf.basic.BasicButtonUI;
 
 final class DesktopTheme {
-    static final Color BACK = new Color(15, 16, 19);
-    static final Color PANEL = new Color(26, 27, 31);
-    static final Color STROKE = new Color(64, 61, 66);
+    static final Color BACK = new Color(18, 14, 28);
+    static final Color PANEL = new Color(30, 23, 46);
+    static final Color STROKE = new Color(70, 57, 100);
     static final Color TEXT = new Color(247, 240, 232);
-    static final Color MUTED = new Color(180, 169, 156);
-    static final Color GOLD = new Color(212, 175, 90);
-    static final Color SELECTED = new Color(63, 51, 32);
+    static final Color MUTED = new Color(184, 174, 208);
+    static final Color GOLD = new Color(255, 176, 0);
+    static final Color SELECTED = new Color(61, 42, 104);
+
+    private static final java.util.prefs.Preferences PREFS =
+            java.util.prefs.Preferences.userNodeForPackage(DesktopTheme.class);
+    private static final String SIZE = "swara.fontSize";
+    private static float zoom = Math.max(.8f, Math.min(1.8f, PREFS.getFloat("zoom", 1f)));
 
     private DesktopTheme() {}
 
+    /** Display size sets the base scale; the user's zoom (Ctrl +/-/0) multiplies it. */
+    static float scale() {
+        if (GraphicsEnvironment.isHeadless()) return zoom;
+        Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
+        float automatic = Math.min(screen.width / 1600f, screen.height / 940f);
+        return Math.max(1f, Math.min(2f, automatic)) * zoom;
+    }
+
+    static int px(int value) { return Math.round(value * scale()); }
+
+    static void zoom(int step) {
+        zoom = step == 0 ? 1f : Math.max(.8f, Math.min(1.8f, zoom + step * .1f));
+        PREFS.putFloat("zoom", zoom);
+    }
+
+    static void font(JComponent component, int style, int size) {
+        component.putClientProperty(SIZE, size);
+        component.setFont(new Font(Font.SANS_SERIF, style, px(size)));
+    }
+
+    static void rescale(Component component) {
+        if (component instanceof JComponent item && item.getClientProperty(SIZE) instanceof Integer size) {
+            item.setFont(item.getFont().deriveFont((float) px(size)));
+        }
+        if (component instanceof Container parent) {
+            for (Component child : parent.getComponents()) rescale(child);
+        }
+    }
+
     static void defaults() {
+        Font base = new Font(Font.SANS_SERIF, Font.PLAIN, px(13));
+        for (String key : new String[] {"Label", "Button", "TextField", "List", "ComboBox", "MenuItem",
+                "ToolTip", "OptionPane.message", "OptionPane.button", "CheckBox", "Table"}) {
+            String name = key.startsWith("OptionPane") ? key + "Font" : key + ".font";
+            UIManager.put(name, new javax.swing.plaf.FontUIResource(base));
+        }
         UIManager.put("Panel.background", BACK);
         UIManager.put("Label.foreground", TEXT);
         UIManager.put("OptionPane.background", BACK);
@@ -39,7 +79,7 @@ final class DesktopTheme {
 
     static JLabel label(String text, int size, int weight, Color color) {
         JLabel label = new JLabel(text);
-        label.setFont(new Font(Font.SANS_SERIF, weight, size));
+        font(label, weight, size);
         label.setForeground(color);
         return label;
     }
@@ -74,15 +114,36 @@ final class DesktopTheme {
         });
         button.setOpaque(false);
         button.setContentAreaFilled(false);
-        button.setBorder(new EmptyBorder(9, 13, 9, 13));
+        button.setBorder(new EmptyBorder(px(9), px(13), px(9), px(13)));
         button.setForeground(accent ? BACK : TEXT);
-        button.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
+        font(button, Font.BOLD, 13);
         button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
     }
 
     static void slider(JSlider slider) {
         slider.setOpaque(false);
         slider.setUI(new javax.swing.plaf.basic.BasicSliderUI(slider) {
+            /** A click or drag moves the handle to the pointer, not by a fixed step. */
+            @Override protected TrackListener createTrackListener(JSlider owner) {
+                return new TrackListener() {
+                    private void follow(java.awt.event.MouseEvent event) {
+                        if (slider.isEnabled() && SwingUtilities.isLeftMouseButton(event)) {
+                            slider.setValue(valueForXPosition(event.getX()));
+                        }
+                    }
+                    @Override public void mousePressed(java.awt.event.MouseEvent event) {
+                        if (!slider.isEnabled() || !SwingUtilities.isLeftMouseButton(event)) return;
+                        slider.requestFocusInWindow();
+                        slider.setValueIsAdjusting(true);
+                        follow(event);
+                    }
+                    @Override public void mouseDragged(java.awt.event.MouseEvent event) { follow(event); }
+                    @Override public void mouseReleased(java.awt.event.MouseEvent event) {
+                        slider.setValueIsAdjusting(false);
+                    }
+                };
+            }
+
             @Override public void paintTrack(Graphics graphics) {
                 Graphics2D g = (Graphics2D) graphics.create();
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -106,6 +167,54 @@ final class DesktopTheme {
                 g.dispose();
             }
         });
+    }
+
+    /** A flat, left-aligned sidebar entry. */
+    static void link(JButton button) {
+        button(button, false);
+        button.setUI(new BasicButtonUI() {
+            @Override public void paint(Graphics graphics, JComponent component) {
+                ButtonModel model = button.getModel();
+                if (model.isSelected() || model.isRollover() || button.hasFocus()) {
+                    Graphics2D g = (Graphics2D) graphics.create();
+                    g.setColor(model.isSelected() ? SELECTED : STROKE);
+                    g.fillRoundRect(0, 0, component.getWidth(), component.getHeight(), 14, 14);
+                    g.dispose();
+                }
+                super.paint(graphics, component);
+            }
+        });
+        button.setHorizontalAlignment(SwingConstants.LEFT);
+    }
+
+    /** The page banner: a large colour poster whose palette follows the page. */
+    static final class Hero extends JPanel {
+        private String seed = "Home";
+
+        Hero() {
+            setOpaque(false);
+            setBorder(new EmptyBorder(12, 22, 14, 22));
+        }
+
+        void seed(String value) {
+            seed = value;
+            repaint();
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.clip(new java.awt.geom.RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 28, 28));
+            Color from = Poster.first(seed);
+            g.setPaint(new GradientPaint(0, 0, from.darker(), getWidth(), getHeight(), from));
+            g.fillRect(0, 0, getWidth(), getHeight());
+            int art = getHeight() * 3 / 2;
+            Poster.paint(g, seed, getWidth() - art, -getHeight() / 4, art);
+            g.setPaint(new GradientPaint(getWidth() - art, 0, from, getWidth() - art / 2, 0,
+                    new Color(from.getRed(), from.getGreen(), from.getBlue(), 0)));
+            g.fillRect(getWidth() - art, 0, art / 2, getHeight());
+            g.dispose();
+        }
     }
 
     static JPanel canvas(LayoutManager layout) {
@@ -154,89 +263,47 @@ final class DesktopTheme {
         return panel;
     }
 
-    static final class Disc extends JComponent {
-        private BufferedImage artwork;
-        private double angle;
-        private long lastTick;
-        private final Timer rotation = new Timer(32, event -> {
-            long now = System.nanoTime();
-            if (lastTick != 0) angle = (angle + Math.min(now - lastTick, 100_000_000L) / 1e9 * 1.50)
-                    % (Math.PI * 2);
-            lastTick = now;
-            repaint();
-        });
+    /** Like FlowLayout, but reports the height of all wrapped rows so buttons are never cut off. */
+    static final class WrapLayout extends FlowLayout {
+        WrapLayout(int align, int hgap, int vgap) { super(align, hgap, vgap); }
 
-        Disc() {
-            setPreferredSize(new Dimension(310, 300));
-            setMinimumSize(new Dimension(140, 140));
-        }
-
-        void spinning(boolean enabled) {
-            if (enabled && !rotation.isRunning()) {
-                lastTick = System.nanoTime();
-                rotation.start();
-            } else if (!enabled && rotation.isRunning()) {
-                rotation.stop();
-                lastTick = 0;
+        @Override public Dimension preferredLayoutSize(Container target) {
+            Insets insets = target.getInsets();
+            int available = target.getWidth() > 0 ? target.getWidth() : Integer.MAX_VALUE;
+            int limit = available - insets.left - insets.right - 2 * getHgap();
+            int row = 0, rowHeight = 0, width = 0, height = 0;
+            for (Component child : target.getComponents()) {
+                if (!child.isVisible()) continue;
+                Dimension size = child.getPreferredSize();
+                if (row > 0 && row + getHgap() + size.width > limit) {
+                    height += rowHeight + getVgap();
+                    row = 0;
+                    rowHeight = 0;
+                }
+                row += (row > 0 ? getHgap() : 0) + size.width;
+                rowHeight = Math.max(rowHeight, size.height);
+                width = Math.max(width, row);
             }
+            return new Dimension(width + insets.left + insets.right + 2 * getHgap(),
+                    height + rowHeight + insets.top + insets.bottom + 2 * getVgap());
         }
 
-        @Override public void removeNotify() {
-            rotation.stop();
-            super.removeNotify();
-        }
+        @Override public Dimension minimumLayoutSize(Container target) { return preferredLayoutSize(target); }
+    }
 
-        void artwork(BufferedImage image) {
-            artwork = image;
-            repaint();
+    /** Fills the viewport, and scrolls vertically only when the content cannot fit. */
+    static final class Page extends JPanel implements Scrollable {
+        Page(Component content) {
+            super(new BorderLayout());
+            setOpaque(false);
+            add(content);
         }
-
-        @Override protected void paintComponent(Graphics graphics) {
-            Graphics2D g = (Graphics2D) graphics.create();
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            int size = Math.min(getWidth(), getHeight()) - 23;
-            if (size <= 0) { g.dispose(); return; }
-            int x = (getWidth() - size) / 2;
-            int y = (getHeight() - size) / 2;
-            int centerX = x + size / 2;
-            int centerY = y + size / 2;
-            g.setColor(new Color(10, 10, 13, 165));
-            g.fillOval(x + 2, y + 10, size, size);
-            g.setPaint(new GradientPaint(x, y, new Color(66, 55, 47), x + size, y + size, BACK));
-            g.fillOval(x, y, size, size);
-            for (int inset = 3; inset < size * .34; inset += 6) {
-                g.setColor(inset % 3 == 0 ? STROKE : new Color(96, 73, 36));
-                g.drawOval(x + inset, y + inset, size - 2 * inset, size - 2 * inset);
-            }
-            int cover = artwork == null ? size / 3 : (int) (size * .84);
-            int coverX = centerX - cover / 2;
-            int coverY = centerY - cover / 2;
-            Graphics2D disc = (Graphics2D) g.create();
-            disc.rotate(angle, centerX, centerY);
-            if (artwork != null) {
-                disc.setClip(new Ellipse2D.Double(coverX, coverY, cover, cover));
-                double scale = Math.max((double) cover / artwork.getWidth(), (double) cover / artwork.getHeight());
-                int w = (int) Math.ceil(artwork.getWidth() * scale);
-                int h = (int) Math.ceil(artwork.getHeight() * scale);
-                disc.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-                disc.drawImage(artwork, centerX - w / 2, centerY - h / 2, w, h, null);
-                disc.setClip(null);
-            } else {
-                disc.setPaint(new GradientPaint(coverX, coverY, new Color(222, 181, 91),
-                        coverX + cover, coverY + cover, new Color(118, 83, 37)));
-                disc.fillOval(coverX, coverY, cover, cover);
-                disc.setColor(new Color(104, 74, 41));
-                disc.drawOval(coverX + 7, coverY + 7, cover - 14, cover - 14);
-                disc.fillRoundRect(centerX + 11, centerY - 2, Math.max(4, cover / 4), 4, 3, 3);
-            }
-            disc.setColor(new Color(225, 198, 143, 160));
-            disc.drawArc(x + 11, y + 11, size - 22, size - 22, 22, 24);
-            disc.dispose();
-            g.setColor(BACK);
-            g.fillOval(centerX - 6, centerY - 6, 12, 12);
-            g.setColor(GOLD);
-            g.drawOval(x, y, size, size);
-            g.dispose();
+        @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        @Override public int getScrollableUnitIncrement(Rectangle r, int o, int d) { return px(16); }
+        @Override public int getScrollableBlockIncrement(Rectangle r, int o, int d) { return r.height; }
+        @Override public boolean getScrollableTracksViewportWidth() { return true; }
+        @Override public boolean getScrollableTracksViewportHeight() {
+            return getParent() != null && getParent().getHeight() >= getPreferredSize().height;
         }
     }
 }

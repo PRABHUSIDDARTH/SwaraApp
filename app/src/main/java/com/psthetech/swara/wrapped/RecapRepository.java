@@ -80,6 +80,7 @@ public final class RecapRepository {
         for (SongSnapshot s : dao.snapshots()) {
             songs.put(s.songId, new SongInfo(s.songId, s.title, s.artist, s.artistKey, s.album, s.albumId, s.firstHeardDay));
         }
+        PeerListening.merge(context, p, in, before, hourly, songs);
         return WrappedStatsEngine.compute(p, in, before, hourly, songs, resolvedMoods());
     }
 
