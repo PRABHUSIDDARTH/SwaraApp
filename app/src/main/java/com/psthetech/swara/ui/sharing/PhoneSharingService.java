@@ -145,6 +145,9 @@ public final class PhoneSharingService extends Service {
             @Override public String player(int action, long value) throws IOException {
                 return remotePlayer(action, value);
             }
+            @Override public String playlists(String operation) throws IOException {
+                return PeerPlaylists.apply(operation, sharedSongs);
+            }
             @Override public String syncListening(String fromPc) throws IOException {
                 return com.psthetech.swara.wrapped.PeerListening.exchange(app, fromPc);
             }

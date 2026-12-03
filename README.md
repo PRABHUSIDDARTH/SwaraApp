@@ -2,7 +2,7 @@
 
 # Swara
 
-**An offline-first music player for Android, with on-device real-time vocal removal.**
+**An offline-first music player for Android and desktop, with on-device vocal removal.**
 
 [![Android CI](https://github.com/PRABHUSIDDARTH/SwaraApp/actions/workflows/gradle.yml/badge.svg)](https://github.com/PRABHUSIDDARTH/SwaraApp/actions/workflows/gradle.yml)
 ![Android](https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-3DDC84?logo=android&logoColor=white)
@@ -15,12 +15,13 @@
 
 ## Overview
 
-Swara plays the music already on your device without an account or an internet connection. Optional cross-platform access lets devices you authorize browse and play shared songs over local Wi-Fi. The repository contains the Android app, a desktop app, and the vocal-removal model:
+Swara plays the music already on your device without an account or an internet connection. Optional cross-platform access lets devices you authorize browse and play shared songs over local Wi-Fi. The repository contains the Android app, a desktop app, shared sharing code, and the vocal-removal model:
 
 | Component | Path | Stack |
 | --- | --- | --- |
 | Android app | [`app/`](app) | Java (no Kotlin), Jetpack Media3, Room, Navigation, Glide |
 | Desktop app | [`desktop/`](desktop) | Java 17, Swing, mpv, FFmpeg, ONNX Runtime |
+| Shared code | [`shared/`](shared) | Java, the encrypted local-network protocol used by both apps |
 | Korokae model | [`ml/korokae/`](ml/korokae) | PyTorch training and export of the on-device vocal-removal network |
 
 ## Features
@@ -42,6 +43,21 @@ Swara plays the music already on your device without an account or an internet c
 - **Listening history backup.** Settings can save your Wrapped history to a file and restore it on a new phone. Songs are matched by title and artist.
 - **Metadata editing.** Edit song tags and artwork from inside the app.
 
+## Desktop app
+
+![Swara desktop library and player](website/assets/desktop-library.webp)
+
+![A Wrapped page](website/assets/desktop-wrapped.webp)
+
+- **Player.** Sidebar navigation, a bottom player bar with the phone app's icons, and an expanded view with a spinning artwork disc and progress ring. Esc closes it. Ctrl with `+`, `-` or `0` changes the text size.
+- **Mini player.** A small floating window with seek and transport controls, and a pin that keeps it on every workspace (Hyprland, or X11 desktops with `wmctrl`).
+
+  ![Mini player](website/assets/desktop-mini.webp)
+- **Library.** Folder playback, search that tolerates typos, favorites, playlists, queue, equalizer, sleep timer, track-level ReplayGain, Vibe and Korokae.
+- **Your phone from the PC.** After pairing once, **Connect phone** reconnects without a code. The sidebar shows what the phone is playing and controls it. PC playback stays independent.
+- **Phone playlists.** View, create, rename, delete, and add or remove songs from the PC. Changes are saved on the phone.
+- **Wrapped.** One page per story, moved through with arrows: intro track, minutes, song journeys, top songs, artists and albums where known, sound status, listening hour and a summary. Listening on the PC and a paired phone is combined.
+
 ## Architecture
 
 The app uses MVVM with a repository layer. All playback state lives in one Media3 service, and the UI observes it through `LiveData`.
@@ -53,7 +69,7 @@ ViewModels (Playback, Library, Playlist, Favorites)
         |                         |
 MediaController            Repositories
         |                         |
-SwaraPlaybackService       Room AppDatabase (schema v4)
+SwaraPlaybackService       Room AppDatabase (schema v7)
 (ExoPlayer + Korokae       MediaStore ContentResolver
  AudioProcessor)           Artwork stores
 ```
@@ -87,6 +103,7 @@ A parity fixture lets the Java tests check that the engine matches PyTorch. To r
 | Target | Requirements |
 | --- | --- |
 | Android | JDK 17, Android SDK 36, and a device or emulator on API 24 or later |
+| Desktop | JDK 17 or newer, `mpv`, `ffmpeg` |
 | Model training | Python 3, `torch`, `numpy`, and `ffmpeg` |
 
 ### Build
@@ -102,12 +119,14 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ### Linux and Windows
 
+The desktop app is tested on Linux; the current version has not been tried on Windows. `desktop/install-linux.sh` installs it into your applications menu.
+
 Install a JDK 17 or newer with `keytool` and add `mpv` and `ffmpeg` to PATH. Run `./gradlew :desktop:run` on Linux or `gradlew.bat :desktop:run` on Windows. `:desktop:installDist` generates launch scripts under `desktop/build/install/desktop/bin/`.
 
 For testers, run `./gradlew :desktop:distZip` (or `gradlew.bat :desktop:distZip` on Windows) and share `desktop/build/distributions/desktop.zip`. Extract the whole ZIP, then run `desktop/bin/desktop` on Linux or `desktop\bin\desktop.bat` on Windows. Testers need the same Java, mpv, and FFmpeg prerequisites. Use a matching Android build when testing cross-platform playback.
 
-- Open a music folder and double-click a track to play it. The desktop player includes search, favorites, playlists, a playback queue, shuffle and repeat, an equalizer, a sleep timer, and Korokae vocal reduction. Select **Vibe** to queue songs that sound similar to the current or selected track.
-- Connect both devices to the same local Wi-Fi network or a hotspot you have already started. On Android, open **Settings → Cross-platform access**. On either device, start sharing, pick its local IP address, and enter the displayed IP address and eight-digit pairing code in the other device’s **Browse phone library** or **Browse PC library** action. The session remains available until sharing stops. After five failed attempts, restart sharing to generate a new code. Android sharing runs in the background until you select **Stop sharing** in the sharing notification or in Cross-platform access. Local playback on either device is independent of sharing.
+- Open a music folder and double-click a track to play it. Select **Vibe** to queue songs that sound similar to the current or selected track.
+- Connect both devices to the same local Wi-Fi network or a hotspot you have already started. On Android, open **Settings → Cross-platform access**. On either device, start sharing, pick its local IP address, and enter the displayed IP address and eight-digit pairing code in the other device’s **Browse phone library** or **Browse PC library** action. The session remains available until sharing stops. A computer paired with your phone can reconnect later without the code whenever sharing is on; **Forget computers** in the phone’s pairing dialog revokes all of them. After five failed attempts, restart sharing to generate a new code. Android sharing runs in the background until you select **Stop sharing** in the sharing notification or in Cross-platform access. Local playback on either device is independent of sharing.
 - Choose a remote track to stream it as it arrives. Seek works when the source reports the audio size. Desktop Korokae still prepares a temporary audio file before playing. Android can also ask the PC to find similar songs in its shared library. Use **Output** on desktop or the Android volume output picker to play a shared song on its source device. To send a song stored on the current device, keep sharing enabled on both devices and pair with the destination. The local Wi-Fi mode operates without a cloud service or internet connection.
 
 On desktop, click **Hey Swara** to give a voice command and right-click it to choose a speech language. For Android voice, **Settings → Voice recognition language** selects bundled Moonshine English or bundled Whisper for Indian English, Hindi, Tamil, Telugu, Kannada, or Malayalam. Both use on-device ONNX inference on supported Android versions and do not need a system language pack. Start a command by tapping the microphone.
@@ -127,6 +146,9 @@ SwaraApp/
 |-- app/src/
 |   |-- main/             Java sources, resources, Korokae model asset
 |   `-- test/             JVM unit tests and Korokae parity fixture
+|-- desktop/              Desktop app
+|-- shared/               Code used by both apps
+|-- website/              Static project page
 |-- gradle/               Gradle wrapper and version catalog
 |-- ml/korokae/           Model training, data preparation, and export
 |-- docs/                 Documentation assets

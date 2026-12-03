@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Swara: an offline music player for Android</title>
-<meta name="description" content="Swara plays the music already on your Android phone, with on-device karaoke and optional local Wi-Fi sharing.">
+<title>Swara: an offline music player for Android and desktop</title>
+<meta name="description" content="Swara plays your own music on Android and desktop, with on-device karaoke, Wrapped recaps and optional local Wi-Fi sharing.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Swara: an offline music player for Android">
+<meta property="og:title" content="Swara: an offline music player for Android and desktop">
 <meta property="og:description" content="On-device karaoke, voice commands, and offline phone-to-PC playback.">
 <meta property="og:url" content="https://swaraapp-website.vercel.app/"><meta property="og:image" content="https://swaraapp-website.vercel.app/assets/og.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#161619">
@@ -76,6 +76,32 @@ h3{font-size:clamp(24px,2.4vw,34px);line-height:1.2;letter-spacing:-.01em;margin
 .c figure{grid-column:6/12;grid-row:1}.c .metric{grid-column:1/5;grid-row:1}
 figcaption{font-size:14px;margin-top:12px}
 
+.room{position:relative;padding:0 5vw;isolation:isolate}
+.room::before{content:"";position:absolute;z-index:-1;inset:-8% 0 auto;height:80%;background:radial-gradient(40% 45% at 30% 40%,rgba(107,43,217,.38),transparent 70%),radial-gradient(34% 40% at 74% 62%,rgba(255,176,0,.17),transparent 70%)}
+.room header{text-align:center;margin-bottom:clamp(40px,6vw,76px)}
+.room h2{font:700 clamp(40px,7vw,104px)/1.02 RH,sans-serif;letter-spacing:-.035em}
+.room header p{max-width:46ch;margin:20px auto 0}
+.stagewin{position:relative;max-width:900px;margin:0 auto;perspective:1600px}
+.frame{border-radius:18px;padding:7px;background:linear-gradient(160deg,rgba(255,255,255,.22),rgba(255,255,255,.04) 35%,rgba(255,255,255,.1));box-shadow:0 60px 110px -40px #000,0 24px 50px -30px rgba(107,43,217,.7)}
+.frame img{width:100%;border-radius:12px}
+.win{transform-origin:50% 100%}
+.float{position:absolute;right:-10%;bottom:-130px;width:min(36%,330px);animation:float 8s ease-in-out infinite}
+@supports (animation-timeline:view()){.win{animation:rise linear both;animation-timeline:view();animation-range:entry 0% cover 42%}}
+@keyframes rise{from{transform:rotateX(22deg) scale(.92)}to{transform:none}}
+.turn{display:grid;grid-template-columns:1.1fr 1fr;align-items:center;gap:6vw;max-width:1180px;margin:var(--gap) auto 0}
+.turn h3,.wrap h3{font-size:clamp(30px,3.6vw,52px);letter-spacing:-.025em;line-height:1.1}
+.turn p,.wrap p{max-width:38ch}
+.platter{position:relative;width:min(100%,520px);aspect-ratio:1;justify-self:center}
+.platter svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);fill:none;stroke-width:1.1;stroke-linecap:round}
+.vinyl{position:absolute;inset:6%;border-radius:50%;animation:spin 12s linear infinite;
+ background:radial-gradient(circle,var(--bg) 0 4.5%,rgba(255,255,255,.5) 4.7% 5%,transparent 5.2%),
+ radial-gradient(circle at 70% 58%,#7B2FF7 0 17%,#FF8FAB 17.3% 34%,transparent 34.3%),#7B2FF7;
+ box-shadow:0 40px 90px -20px rgba(123,47,247,.6)}
+.platter::after{content:"";position:absolute;inset:6%;border-radius:50%;pointer-events:none;background:conic-gradient(from 20deg,transparent,rgba(255,255,255,.16) 12%,transparent 24% 50%,rgba(255,255,255,.1) 62%,transparent 74%),repeating-radial-gradient(circle,transparent 0 5px,rgba(0,0,0,.09) 5px 6px)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.wrap{max-width:1000px;margin:var(--gap) auto 0;text-align:center}
+.wrap p{margin:16px auto 40px}
+@media (prefers-reduced-motion:reduce){.vinyl,.float,.win{animation:none}}
 .specs>div{grid-column:3/11}
 .specs h2{font-size:32px;margin-bottom:30px}
 table{width:100%;border-collapse:collapse;text-align:left}
@@ -108,6 +134,7 @@ blockquote{grid-column:2/12;font-size:clamp(32px,3.6vw,52px);line-height:1.2;let
  th{width:36%;font-size:12px}
  .buy>*{grid-column:1/13!important;text-align:left!important;justify-content:flex-start!important}
  .macro img{height:150px;object-fit:cover;object-position:right}
+ .turn{grid-template-columns:1fr}.float{position:static;width:86%;margin:20px auto 0}
 }
 .pf{display:inline-block;color:var(--ink);text-decoration:none;font-size:14px;line-height:1.2;padding:9px 14px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--mute);white-space:nowrap}
 .pf-top{position:absolute;top:22px;left:50%;transform:translateX(-50%);z-index:6}
@@ -125,7 +152,7 @@ blockquote{grid-column:2/12;font-size:clamp(32px,3.6vw,52px);line-height:1.2;let
  <div class="dock"><div class="swatches" role="group" aria-label="Colour theme"><button class="sw" data-t="forest" style="--c:#1E7F3A" aria-label="Forest theme" aria-pressed="true"></button><button class="sw" data-t="swara" style="--c:#8A6610" aria-label="Swara theme" aria-pressed="false"></button><button class="sw" data-t="midnight" style="--c:#0066D6" aria-label="Midnight theme" aria-pressed="false"></button><button class="sw" data-t="rose" style="--c:#D30F45" aria-label="Rose theme" aria-pressed="false"></button><button class="sw" data-t="ocean" style="--c:#0A7C8C" aria-label="Ocean theme" aria-pressed="false"></button></div><span class="price">Free</span><a class="btn" href="https://github.com/PRABHUSIDDARTH/SwaraApp" target="_blank" rel="noopener">Get the code</a></div>
 </section>
 
-<section class="grid thesis"><h2>Swara plays the music already on your phone. Share it with a PC over local Wi-Fi or a phone hotspot.</h2></section>
+<section class="grid thesis"><h2>Swara plays the music already on your phone and your computer. Connect the two over local Wi-Fi or a phone hotspot.</h2></section>
 
 <section class="grid dissect">
  <div class="pinned"><div class="device"><img class="product" src="assets/forest.webp" width="1050" height="2240" alt="Swara Deck player with a tape reel, dot-matrix time, spectrum bars and large keys"><i class="lit l0 on"></i><i class="lit l1"></i><i class="lit l2"></i></div></div>
@@ -153,7 +180,23 @@ blockquote{grid-column:2/12;font-size:clamp(32px,3.6vw,52px);line-height:1.2;let
  </div>
 </section>
 
-<section class="grid specs"><div><h2>Specifications</h2><table><tbody><tr><th scope="row">Plays</th><td>Music already on your phone. No account.</td></tr><tr><th scope="row">Network</th><td>Local Wi-Fi or hotspot sharing. No internet required.<sup><a href="#n1">1</a></sup></td></tr><tr><th scope="row">Karaoke</th><td>Vocal removal on the phone, about 23 ms added latency<sup><a href="#n2">2</a></sup></td></tr><tr><th scope="row">Karaoke model</th><td>Two-layer GRU, 4.2 MB file<sup><a href="#n3">3</a></sup></td></tr><tr><th scope="row">Voice</th><td>Tap Hey Swara to play, pause or skip. Speech is transcribed on the phone.<sup><a href="#n4">4</a></sup></td></tr><tr><th scope="row">Listening</th><td>Vibe Mode, mixes and Wrapped recaps, computed on the phone</td></tr><tr><th scope="row">Themes</th><td>8 colour themes, each with light and dark<sup><a href="#n5">5</a></sup></td></tr><tr><th scope="row">Requires</th><td>Android 7.0 (API 24) or later<sup><a href="#n6">6</a></sup></td></tr><tr><th scope="row">Version</th><td>2.1</td></tr><tr><th scope="row">Built with</th><td>Java, Media3, Room, ONNX Runtime</td></tr><tr><th scope="row">Tests</th><td>734 unit test methods in the repository<sup><a href="#n7">7</a></sup></td></tr><tr><th scope="row">Licence</th><td>Apache 2.0 for the app. Karaoke model weights are non-commercial.<sup><a href="#n3">3</a></sup></td></tr></tbody></table><ol class="notes"><li id="n1">Android uses the internet socket permission for optional local sharing. Playback over a phone hotspot works with mobile data off.</li><li id="n2">Calculated from the design, not measured on a phone: 1,023 samples at 44.1 kHz is 23.2 ms. Device audio buffering is extra.</li><li id="n3">The weights were trained on MUSDB18, which does not allow commercial use without permission.</li><li id="n4">Voice starts only when you tap. The app asks for microphone access for this.</li><li id="n5">The colour swatches on this page are previews: a Forest theme screen capture recoloured with the app’s light-mode accent values. The album art and song details in it were replaced with placeholders.</li><li id="n6">The minimum version set in the build file. Not every version was tested.</li><li id="n7">Test annotations counted in the source at commit a44260a. They were not run for this page.</li></ol></div></section>
+<section class="room" id="desktop">
+ <header><h2>Now on your computer</h2><p class="mute">Play a music folder, or browse your paired phone and edit its playlists. The screenshots use made-up songs.</p></header>
+ <div class="stagewin">
+  <div class="frame win"><img loading="lazy" src="assets/desktop-library.webp" width="948" height="1025" alt="Swara desktop with a sidebar, song list and bottom player"></div>
+  <div class="frame float"><img loading="lazy" src="assets/desktop-mini.webp" width="387" height="190" alt="Mini player with cover, seek bar and controls"></div>
+ </div>
+ <div class="turn">
+  <div class="platter" role="img" aria-label="A round artwork disc turning inside a progress ring"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" stroke="#463964"/><circle cx="50" cy="50" r="49" stroke="#FFB000" pathLength="100" stroke-dasharray="34 100"/></svg><div class="vinyl"></div></div>
+  <div><h3>A disc that turns with the song</h3><p class="mute">Open the expanded player for large spinning artwork and a progress ring. The mini player can be pinned across workspaces on supported Linux desktops.</p></div>
+ </div>
+ <div class="wrap">
+  <h3>Wrapped, one page at a time</h3><p class="mute">Listening on your computer and phone counts together. After pairing once, the computer reconnects without a code.</p>
+  <div class="frame"><img loading="lazy" src="assets/desktop-wrapped.webp" width="948" height="508" alt="A Wrapped page showing how often one song was played"></div>
+ </div>
+</section>
+
+<section class="grid specs" style="margin-top:var(--gap)"><div><h2>Specifications</h2><table><tbody><tr><th scope="row">Plays</th><td>Music already on your phone. No account.</td></tr><tr><th scope="row">Network</th><td>Local Wi-Fi or hotspot sharing. No internet required.<sup><a href="#n1">1</a></sup></td></tr><tr><th scope="row">Karaoke</th><td>Vocal removal on the phone, about 23 ms added latency<sup><a href="#n2">2</a></sup></td></tr><tr><th scope="row">Karaoke model</th><td>Two-layer GRU, 4.2 MB file<sup><a href="#n3">3</a></sup></td></tr><tr><th scope="row">Voice</th><td>Tap Hey Swara to play, pause or skip. Speech is transcribed on the phone.<sup><a href="#n4">4</a></sup></td></tr><tr><th scope="row">Listening</th><td>Vibe Mode, mixes and Wrapped recaps, computed on the phone</td></tr><tr><th scope="row">Themes</th><td>8 colour themes, each with light and dark<sup><a href="#n5">5</a></sup></td></tr><tr><th scope="row">Requires</th><td>Android 7.0 (API 24) or later<sup><a href="#n6">6</a></sup></td></tr><tr><th scope="row">Desktop</th><td>Java app using mpv and FFmpeg. Tested on Linux; get it by building from the code.</td></tr><tr><th scope="row">Version</th><td>2.1</td></tr><tr><th scope="row">Built with</th><td>Java, Media3, Room, ONNX Runtime</td></tr><tr><th scope="row">Tests</th><td>734 unit test methods in the repository<sup><a href="#n7">7</a></sup></td></tr><tr><th scope="row">Licence</th><td>Apache 2.0 for the app. Karaoke model weights are non-commercial.<sup><a href="#n3">3</a></sup></td></tr></tbody></table><ol class="notes"><li id="n1">Android uses the internet socket permission for optional local sharing. Playback over a phone hotspot works with mobile data off.</li><li id="n2">Calculated from the design, not measured on a phone: 1,023 samples at 44.1 kHz is 23.2 ms. Device audio buffering is extra.</li><li id="n3">The weights were trained on MUSDB18, which does not allow commercial use without permission.</li><li id="n4">Voice starts only when you tap. The app asks for microphone access for this.</li><li id="n5">The colour swatches on this page are previews: a Forest theme screen capture recoloured with the app’s light-mode accent values. The album art and song details in it were replaced with placeholders.</li><li id="n6">The minimum version set in the build file. Not every version was tested.</li><li id="n7">Test annotations counted in the source at commit a44260a. They were not run for this page.</li></ol></div></section>
 
 <section class="grid"><blockquote>“I skipped Kotlin and Compose because I wanted to learn what the Android framework does underneath.”</blockquote>
 <p class="who">Prabhu Siddarth A V, who built Swara, on prabhusiddarth.dev</p></section>
