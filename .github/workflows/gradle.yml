@@ -32,5 +32,15 @@ jobs:
       - name: Assemble debug APK
         run: ./gradlew assembleDebug
 
+      # Proves that R8 shrinking and release packaging work. The key is created for this run only
+      # and the output is not published.
+      - name: Bundle release with a throwaway key
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storepass ci-only-pass -keypass ci-only-pass \
+            -alias ci -keyalg RSA -keysize 2048 -validity 1 -dname "CN=CI"
+          printf 'storeFile=%s\nstorePassword=ci-only-pass\nkeyAlias=ci\nkeyPassword=ci-only-pass\n' \
+            "$RUNNER_TEMP/ci.jks" > keystore.properties
+          ./gradlew bundleRelease
+
       - name: Android lint
         run: ./gradlew lintDebug
