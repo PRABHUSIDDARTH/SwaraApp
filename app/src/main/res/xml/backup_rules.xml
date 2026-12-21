@@ -6,8 +6,12 @@
     are assigned per device. Restoring them elsewhere would point at the wrong songs, so only
     preferences (theme, sort order, settings) are backed up. The saved playback queue is
     excluded for the same reason.
+
+    The LAN pairing secret is excluded: it is a credential, and the TLS key it pairs with stays
+    in AndroidKeyStore, so a restored copy could not work anyway.
 -->
 <full-backup-content>
     <include domain="sharedpref" path="." />
     <exclude domain="sharedpref" path="swara_playback_state.xml" />
+    <exclude domain="sharedpref" path="swara_lan_trust.xml" />
 </full-backup-content>

@@ -81,6 +81,21 @@ android {
     }
 }
 
+// ===== Release signing check =====
+// Without keystore.properties, Gradle builds an unsigned release and reports success. Fail instead,
+// but only when a release APK or bundle is actually requested, so debug, lint and tests still run.
+// Android Studio's "Generate Signed Bundle / APK" passes its own key as android.injected.signing.*
+if (!keystorePropertiesFile.exists() && !project.hasProperty('android.injected.signing.store.file')) {
+    def appProject = project
+    gradle.taskGraph.whenReady { graph ->
+        def releasePackaging = ['assembleRelease', 'packageRelease', 'bundleRelease', 'packageReleaseBundle']
+        if (graph.allTasks.any { it.project == appProject && it.name in releasePackaging }) {
+            throw new GradleException("Release signing is not set up: ${keystorePropertiesFile} is missing. " +
+                    "Create it with storeFile, storePassword, keyAlias and keyPassword.")
+        }
+    }
+}
+
 // ===== Manifest privacy check =====
 // Libraries can merge permissions and startup components into the app without any change to our
 // own manifest (ONNX Runtime added INTERNET and a telemetry provider this way). This checks the
