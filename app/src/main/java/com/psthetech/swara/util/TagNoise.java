@@ -18,7 +18,19 @@ public final class TagNoise {
     private static final Pattern TRAILING_NOISE = Pattern.compile(
             "(?i)\\s+(?:original motion picture soundtrack|motion picture soundtrack|original soundtrack|soundtrack|ost)\\s*$");
 
+    private static final Pattern BRACKETED = Pattern.compile("\\s*-?\\s*[(\\[][^)\\]]*[)\\]]");
+    private static final Pattern TAIL = Pattern.compile("(?i)\\s+(?:-|\\|\\||::|feat\\.?|ft\\.?)\\s.*$");
+
     private TagNoise() {}
+
+    /** What people call it: "Oli Alai (feat. Vijaynarain) - Site.com" is "Oli Alai". */
+    @NonNull
+    public static String spokenName(@Nullable String name) {
+        if (name == null) return "";
+        String s = JUNK_TAGS_PATTERN.matcher(name).replaceAll("");
+        s = TAIL.matcher(BRACKETED.matcher(s).replaceAll("")).replaceAll("").trim();
+        return s.isEmpty() ? name.trim() : s;
+    }
 
     @NonNull
     public static String stripAlbumNoise(@Nullable String album) {

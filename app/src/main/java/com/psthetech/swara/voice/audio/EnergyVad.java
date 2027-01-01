@@ -1,7 +1,7 @@
 package com.psthetech.swara.voice.audio;
 
 /** Energy voice-activity detector: RMS against an adaptive noise floor. Not thread-safe. */
-public final class EnergyVad {
+public final class EnergyVad implements SpeechDetector {
     private static final float INITIAL_FLOOR = 0.005f;
     private static final float MIN_FLOOR = 0.002f;
     private static final float FLOOR_FACTOR = 3f;
@@ -22,11 +22,18 @@ public final class EnergyVad {
         return hopSamples;
     }
 
-    public boolean isSpeech(float[] frame) {
+    @Override public boolean isSpeech(float[] frame) {
+        return isSpeech(rms(frame));
+    }
+
+    public static float rms(float[] frame) {
         double sum = 0;
         for (float v : frame) sum += (double) v * v;
-        float rms = frame.length == 0 ? 0f : (float) Math.sqrt(sum / frame.length);
+        return frame.length == 0 ? 0f : (float) Math.sqrt(sum / frame.length);
+    }
 
+    /** For a caller that has already measured the frame. */
+    public boolean isSpeech(float rms) {
         boolean speech = rms > floor * FLOOR_FACTOR && rms > MIN_RMS;
         if (rms < floor) floor += ALPHA_FALL * (rms - floor);
         else if (!speech) floor += ALPHA_NOISE * (rms - floor);

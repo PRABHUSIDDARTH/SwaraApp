@@ -15,6 +15,7 @@
     android:targetCellHeight="2"
     android:updatePeriodMillis="0"
     android:initialLayout="@layout/widget_swara_deck"
+    android:previewLayout="@layout/widget_swara_deck"
     android:previewImage="@mipmap/ic_launcher"
     android:resizeMode="none"
     android:widgetCategory="home_screen"

@@ -10,13 +10,11 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.psthetech.swara.R;
 import com.psthetech.swara.SwaraApplication;
 import com.psthetech.swara.data.db.AppDatabase;
 import com.psthetech.swara.data.db.entity.MoodOverride;
 import com.psthetech.swara.domain.model.Song;
-import com.psthetech.swara.ui.theme.DesignTokens;
 import com.psthetech.swara.ui.theme.MorphismThemeManager;
 import com.psthetech.swara.vibe.MoodLabel;
 import com.psthetech.swara.vibe.android.MixRefreshWorker;
@@ -49,12 +47,19 @@ public final class MoodPickerDialog {
                 android.util.Log.w("MoodPickerDialog", "Override read failed", e);
             }
             final MoodLabel preselected = current;
-            main.post(() -> showDialog(context, songId, preselected));
+            main.post(() -> showDialog(context, preselected, songId));
         });
     }
 
-    private static void showDialog(@NonNull Context context, long songId,
-                                   @Nullable MoodLabel current) {
+    /** One mood for several songs; nothing is preselected. */
+    public static void show(@NonNull Context context, @NonNull java.util.List<Song> songs) {
+        long[] ids = new long[songs.size()];
+        for (int i = 0; i < ids.length; i++) ids[i] = songs.get(i).getId();
+        showDialog(context, null, ids);
+    }
+
+    private static void showDialog(@NonNull Context context, @Nullable MoodLabel current,
+                                   long... ids) {
         Activity activity = activityOf(context);
         if (activity != null && (activity.isFinishing() || activity.isDestroyed())) return;
         CharSequence[] items = {
@@ -67,36 +72,30 @@ public final class MoodPickerDialog {
         for (int i = 0; i < LABELS.length; i++) {
             if (LABELS[i] == current) checked = i;
         }
-        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(context)
+        androidx.appcompat.app.AlertDialog dialog = MorphismThemeManager.createDialogBuilder(context)
                 .setTitle(R.string.set_mood)
                 .setSingleChoiceItems(items, checked, (d, which) -> {
                     d.dismiss();
-                    save(context.getApplicationContext(), songId,
+                    save(context.getApplicationContext(), ids,
                             which == CLEAR ? null : LABELS[which]);
                 })
                 .setNegativeButton(R.string.cancel, null)
                 .create();
-        DesignTokens tokens = MorphismThemeManager.getInstance().getCurrentTokens();
-        if (tokens != null) {
-            dialog.setOnShowListener(d -> {
-                android.widget.Button cancel =
-                        dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE);
-                if (cancel != null) cancel.setTextColor(tokens.getTextSecondaryColor());
-            });
-        }
         dialog.show();
     }
 
     /** Writes ({@code label} non-null) or clears the override, then rebuilds the mixes. */
-    private static void save(@NonNull Context app, long songId, @Nullable MoodLabel label) {
+    private static void save(@NonNull Context app, long[] ids, @Nullable MoodLabel label) {
         SwaraApplication.getInstance().getDbExecutor().execute(() -> {
             try {
                 AppDatabase db = AppDatabase.getInstance(app);
-                if (label == null) {
-                    db.moodOverrideDao().deleteForSong(songId);
-                } else {
-                    db.moodOverrideDao().upsert(
-                            new MoodOverride(songId, label.name(), System.currentTimeMillis()));
+                for (long songId : ids) {
+                    if (label == null) {
+                        db.moodOverrideDao().deleteForSong(songId);
+                    } else {
+                        db.moodOverrideDao().upsert(
+                                new MoodOverride(songId, label.name(), System.currentTimeMillis()));
+                    }
                 }
             } catch (RuntimeException e) {
                 android.util.Log.w("MoodPickerDialog", "Override write failed", e);

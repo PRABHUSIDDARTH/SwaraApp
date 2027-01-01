@@ -80,8 +80,8 @@
         <!-- Favorite button -->
         <ImageView
             android:id="@+id/ivFavorite"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:src="@drawable/ic_favorite_border"
             android:scaleType="center"
             android:background="@drawable/ripple_circle"
@@ -92,8 +92,8 @@
         <!-- Overflow menu -->
         <ImageView
             android:id="@+id/ivMore"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:src="@drawable/ic_more_vert"
             android:scaleType="center"
             android:background="@drawable/ripple_circle"

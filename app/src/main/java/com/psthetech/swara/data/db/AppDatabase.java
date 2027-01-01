@@ -43,6 +43,7 @@ import com.psthetech.swara.data.db.entity.SongMood;
  *  5  — Added mood_override table (user mood corrections).
  *  6  — Added listen_daily, listen_hourly, song_snapshot and recap tables (Swara Wrapped).
  *  7  — Added artist_alias table (manual artist-credit merge overrides).
+ *  8  — Gave playlist entries individual occurrence IDs.
  *
  * NO allowMainThreadQueries — all access must be on a background thread via ExecutorService.
  *
@@ -52,7 +53,7 @@ import com.psthetech.swara.data.db.entity.SongMood;
     entities = {FavoriteSong.class, Playlist.class, PlaylistSong.class, PlayHistory.class,
             SongMood.class, ListenEvent.class, Mix.class, MoodOverride.class,
             ListenDaily.class, ListenHourly.class, SongSnapshot.class, Recap.class, ArtistAlias.class},
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 public abstract class AppDatabase extends RoomDatabase {
@@ -133,6 +134,20 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    /** V7 -> V8: preserve existing rows while allowing a recording to occur more than once. */
+    public static final Migration MIGRATION_7_8 = new Migration(7, 8) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            database.execSQL("CREATE TABLE `playlist_songs_new` (`occurrenceId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `playlistId` INTEGER NOT NULL, `songId` INTEGER NOT NULL, `position` INTEGER NOT NULL, `title` TEXT, `artist` TEXT, `album` TEXT, `albumId` INTEGER NOT NULL, `duration` INTEGER NOT NULL, FOREIGN KEY(`playlistId`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)");
+            database.execSQL("INSERT INTO `playlist_songs_new` (`playlistId`, `songId`, `position`, `title`, `artist`, `album`, `albumId`, `duration`) "
+                    + "SELECT `playlistId`, `songId`, `position`, `title`, `artist`, `album`, `albumId`, `duration` FROM `playlist_songs` ORDER BY `playlistId`, `position`, `rowid`");
+            database.execSQL("DROP TABLE `playlist_songs`");
+            database.execSQL("ALTER TABLE `playlist_songs_new` RENAME TO `playlist_songs`");
+            database.execSQL("CREATE INDEX `index_playlist_songs_playlistId_position` ON `playlist_songs` (`playlistId`, `position`)");
+            database.execSQL("CREATE INDEX `index_playlist_songs_songId_playlistId` ON `playlist_songs` (`songId`, `playlistId`)");
+        }
+    };
+
     // ===== Singleton =====
 
     private static volatile AppDatabase INSTANCE;
@@ -146,7 +161,7 @@ public abstract class AppDatabase extends RoomDatabase {
                                     AppDatabase.class,
                                     "swara_v2.db"
                             )
-                            .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                            .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                             // Destructive fallback only for schema versions before v2
                             .fallbackToDestructiveMigrationFrom(1)
                             .fallbackToDestructiveMigrationOnDowngrade()

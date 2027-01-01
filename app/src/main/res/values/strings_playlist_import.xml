@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playlist_import_title">Import playlist</string>
+    <string name="playlist_import_name">Playlist name</string>
+    <string name="playlist_import_loading">Reading playlist and matching songs…</string>
+    <string name="playlist_import_saving">Saving playlist…</string>
+    <string name="playlist_import_empty">This playlist contains no available entries.</string>
+    <string name="playlist_import_match_error">Couldn’t read your music library to match these tracks.</string>
+    <string name="playlist_import_too_large">This playlist is too large. Try a smaller playlist.</string>
+    <string name="playlist_import_save_error">Couldn’t save this playlist. Try again.</string>
+    <string name="playlist_import_youtube_intro">Match songs from a public or unlisted YouTube Music playlist to music on this device.</string>
+    <string name="playlist_import_youtube">Import YouTube Music playlist link</string>
+    <string name="playlist_import_youtube_link">Public or unlisted playlist URL</string>
+    <string name="playlist_import_youtube_key">YouTube Data API key</string>
+    <string name="playlist_import_youtube_help">Swara sends the playlist ID and API key to Google for this import. It matches the returned metadata on your device. The key is used for this import only.</string>
+    <string name="playlist_import_youtube_invalid">Enter a YouTube playlist link or ID and an API key.</string>
+    <string name="playlist_import_youtube_error">Couldn’t read this playlist. Check that it is public or unlisted and that your key has YouTube Data API access.</string>
+    <string name="playlist_import_load">Load playlist</string>
+    <string name="playlist_import_youtube_open">Open in YouTube Music</string>
+    <string name="playlist_import_youtube_open_error">No app can open this YouTube Music link.</string>
+    <string name="playlist_export_csv">Export playlist as CSV</string>
+    <string name="playlist_export_ok">Playlist exported</string>
+    <string name="playlist_export_error">Couldn’t export this playlist.</string>
+    <string name="playlist_import_summary">%1$d ready · %2$d ambiguous · %3$d missing · %4$d skipped</string>
+    <string name="playlist_import_matched">Matched to %1$s</string>
+    <string name="playlist_import_ambiguous">Multiple matches · tap to choose</string>
+    <string name="playlist_import_missing">No match · tap to search your library</string>
+    <string name="playlist_import_skipped">Skipped</string>
+    <string name="playlist_import_replacement">Choose a matching song</string>
+    <string name="playlist_import_skip">Skip this entry</string>
+    <string name="playlist_import_track_label">%1$s · %2$s</string>
+    <string name="playlist_import_choice_label">%1$s · %2$s\n%3$s · %4$s</string>
+    <string name="playlist_import_fallback_title">Imported playlist</string>
+    <string name="playlist_import_untitled_entry">Entry %1$d</string>
+</resources>

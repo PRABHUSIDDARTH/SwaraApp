@@ -11,7 +11,8 @@
     <LinearLayout
         android:id="@+id/headerBar"
         android:layout_width="match_parent"
-        android:layout_height="@dimen/page_header_height"
+        android:layout_height="wrap_content"
+        android:minHeight="@dimen/page_header_height"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="@dimen/page_pad_h">
@@ -22,47 +23,61 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="@string/songs"
-            android:textColor="@color/swara_text_primary"
+            android:textColor="?attr/colorOnSurface"
             android:textSize="@dimen/text_headline_md"
             android:fontFamily="sans-serif-medium" />
+
+        <ImageView
+            android:id="@+id/btnDownloadFromLink"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/ripple_circle"
+            android:clickable="true"
+            android:contentDescription="@string/downloads_title"
+            android:focusable="true"
+            android:padding="12dp"
+            android:src="@drawable/ic_download"
+            android:visibility="gone"
+            app:tint="?android:attr/textColorSecondary" />
 
         <!-- Shuffle all — plays all songs in random order -->
         <ImageView
             android:id="@+id/btnShuffle"
-            android:layout_width="@dimen/header_icon_size"
-            android:layout_height="@dimen/header_icon_size"
-            android:padding="8dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:padding="12dp"
             android:src="@drawable/ic_shuffle"
             android:background="@drawable/ripple_circle"
             android:contentDescription="@string/shuffle"
             android:clickable="true"
             android:focusable="true"
             android:layout_marginEnd="4dp"
-            app:tint="@color/swara_text_secondary" />
+            app:tint="?android:attr/textColorSecondary" />
 
         <!-- View mode toggle: compact list vs expanded cards -->
         <ImageView
             android:id="@+id/btnViewMode"
-            android:layout_width="@dimen/header_icon_size"
-            android:layout_height="@dimen/header_icon_size"
-            android:padding="8dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:padding="12dp"
             android:src="@drawable/ic_view_expanded"
             android:background="@drawable/ripple_circle"
             android:contentDescription="@string/view_mode"
             android:clickable="true"
             android:focusable="true"
             android:layout_marginEnd="4dp"
-            app:tint="@color/swara_text_secondary" />
+            app:tint="?android:attr/textColorSecondary" />
 
         <ImageView
             android:id="@+id/btnSort"
-            android:layout_width="@dimen/header_icon_size"
-            android:layout_height="@dimen/header_icon_size"
-            android:padding="8dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:padding="12dp"
             android:src="@drawable/ic_sort"
             android:background="@drawable/ripple_circle"
             android:contentDescription="@string/sort"
-            app:tint="@color/swara_text_secondary" />
+            app:tint="?android:attr/textColorSecondary" />
 
     </LinearLayout>
 
@@ -85,7 +100,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:indeterminateTint="@color/swara_gold"
+        android:indeterminateTint="?attr/colorPrimary"
         android:visibility="gone" />
 
     <!-- Empty state -->
@@ -111,7 +126,7 @@
             android:layout_height="wrap_content"
             android:text="@string/library_empty_title"
             android:textSize="@dimen/text_title_md"
-            android:textColor="@color/swara_text_primary"
+            android:textColor="?attr/colorOnSurface"
             android:fontFamily="sans-serif-medium"
             android:layout_marginTop="@dimen/dp_16"
             android:gravity="center" />
@@ -122,9 +137,18 @@
             android:layout_height="wrap_content"
             android:text="@string/library_empty_subtitle"
             android:textSize="@dimen/text_body_sm"
-            android:textColor="@color/swara_text_secondary"
+            android:textColor="?android:attr/textColorSecondary"
             android:layout_marginTop="@dimen/dp_8"
             android:gravity="center" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/songs_empty_action"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:visibility="gone" />
 
     </LinearLayout>
 

@@ -1,10 +1,18 @@
 package com.psthetech.swara.ui.settings;
 
+import android.Manifest;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageButton;
+import android.widget.ProgressBar;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.TextView;
@@ -15,18 +23,22 @@ import androidx.activity.result.contract.ActivityResultContracts;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.view.ViewCompat;
 import androidx.fragment.app.Fragment;
 import androidx.navigation.Navigation;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.materialswitch.MaterialSwitch;
 import com.psthetech.swara.R;
 import com.psthetech.swara.domain.model.ColorTheme;
 import com.psthetech.swara.domain.model.MorphismStyle;
 import com.psthetech.swara.domain.model.ThemeMode;
 import com.psthetech.swara.ui.theme.DesignTokens;
 import com.psthetech.swara.ui.theme.MorphismThemeManager;
+import com.psthetech.swara.voice.wake.WakeWordService;
 import com.psthetech.swara.wrapped.backup.HistoryBackupRepository;
 
 import java.text.SimpleDateFormat;
@@ -34,6 +46,7 @@ import java.util.Date;
 import java.util.Locale;
 
 public class SettingsFragment extends Fragment {
+    private static final String PALETTES_EXPANDED = "palettes_expanded";
 
     private View layoutSettingsRoot;
     private ImageButton btnBack;
@@ -49,16 +62,18 @@ public class SettingsFragment extends Fragment {
 
     private ColorThemePreviewAdapter colorThemeAdapter;
     private boolean isUpdatingRadioState = false;
+    private boolean updatingWakeSwitch;
+    private boolean palettesExpanded;
     private TextView tvLibraryHeader;
-    private com.google.android.material.card.MaterialCardView cardLibraryContainer;
-    private com.google.android.material.materialswitch.MaterialSwitch switchHideShortClips;
-    private com.google.android.material.materialswitch.MaterialSwitch switchAutoplay;
+    private MaterialCardView cardLibraryContainer;
+    private MaterialSwitch switchHideShortClips;
+    private MaterialSwitch switchAutoplay;
     private TextView tvHistoryHeader;
     private TextView tvHistoryBody;
     private MaterialCardView cardHistoryContainer;
     private View btnHistoryExport;
     private View btnHistoryImport;
-    private View historyProgress;
+    private ProgressBar historyProgress;
 
     private final ActivityResultLauncher<String> createHistoryFile =
             registerForActivityResult(new ActivityResultContracts.CreateDocument("application/json"), uri -> {
@@ -104,13 +119,60 @@ public class SettingsFragment extends Fragment {
     @Nullable
     private com.psthetech.swara.ui.sharing.LanSharingDialog lanSharing;
 
+    private final ActivityResultLauncher<String[]> askMicrophone =
+            registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), granted -> {
+                if (getView() == null || Build.VERSION.SDK_INT < 33) return;
+                boolean microphone = hasPermission(Manifest.permission.RECORD_AUDIO);
+                boolean notifications = hasPermission(Manifest.permission.POST_NOTIFICATIONS);
+                WakeWordService.setEnabled(requireContext(), microphone && notifications);
+                refreshWakePermission();
+                if (!microphone || !notifications) {
+                    MorphismThemeManager.createDialogBuilder(requireContext())
+                            .setTitle(R.string.hey_swara)
+                            .setMessage(wakePermissionMessage(microphone, notifications))
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.open_settings, (dialog, which) -> startActivity(
+                                    new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.fromParts("package", requireContext().getPackageName(), null))))
+                            .show();
+                }
+            });
+
+    private final ActivityResultLauncher<android.net.Uri> openOfflineFolder =
+            registerForActivityResult(new ActivityResultContracts.OpenDocumentTree(), folder -> {
+                if (lanSharing != null) lanSharing.onDownloadFolderSelected(folder);
+            });
+
     @Override
     public void onStop() {
+        if (lanSharing != null && !lanSharing.shouldKeepOpenOnStop()) closeLanSharing();
+        super.onStop();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        refreshWakePermission();
+        if (lanSharing != null) lanSharing.onReturnToSettings();
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean(PALETTES_EXPANDED, palettesExpanded);
+    }
+
+    @Override
+    public void onDestroyView() {
+        closeLanSharing();
+        super.onDestroyView();
+    }
+
+    private void closeLanSharing() {
         if (lanSharing != null) {
             lanSharing.close();
             lanSharing = null;
         }
-        super.onStop();
     }
 
     @Override
@@ -133,12 +195,26 @@ public class SettingsFragment extends Fragment {
         rbThemeSystem = view.findViewById(R.id.rbThemeSystem);
         rbThemeLight = view.findViewById(R.id.rbThemeLight);
         rvColorThemes = view.findViewById(R.id.rvColorThemes);
+        MaterialButton palettePicker = view.findViewById(R.id.btnColorPalettes);
+        palettesExpanded = savedInstanceState != null && savedInstanceState.getBoolean(PALETTES_EXPANDED);
+        updatePalettePicker(palettePicker);
+        palettePicker.setOnClickListener(button -> {
+            palettesExpanded = !palettesExpanded;
+            updatePalettePicker(palettePicker);
+        });
+        for (int heading : new int[] {R.id.tvSettingsTitle, R.id.tvThemeHeader, R.id.tvColorThemeHeader,
+                R.id.tvLibraryHeader, R.id.tvVoiceHeader, R.id.tvConnectionsHeader, R.id.tvHistoryHeader}) {
+            ViewCompat.setAccessibilityHeading(view.findViewById(heading), true);
+        }
 
         btnBack.setOnClickListener(v -> Navigation.findNavController(v).navigateUp());
+        view.findViewById(R.id.btnHttpsAudio).setOnClickListener(v ->
+                new HttpsAudioDialog().show(getParentFragmentManager(), HttpsAudioDialog.TAG));
         view.findViewById(R.id.btnLanSharing).setOnClickListener(v -> {
             var playback = new androidx.lifecycle.ViewModelProvider(requireActivity())
                     .get(com.psthetech.swara.ui.viewmodel.PlaybackViewModel.class);
-            lanSharing = new com.psthetech.swara.ui.sharing.LanSharingDialog(requireContext(), playback);
+            lanSharing = new com.psthetech.swara.ui.sharing.LanSharingDialog(
+                    requireContext(), playback, () -> openOfflineFolder.launch(null));
             lanSharing.show();
         });
 
@@ -146,6 +222,24 @@ public class SettingsFragment extends Fragment {
             var coordinator = com.psthetech.swara.ui.voice.VoiceUiCoordinator.from(this);
             if (coordinator != null) coordinator.chooseSpeechLanguage();
         });
+
+        MaterialSwitch switchHeySwara = view.findViewById(R.id.switchHeySwara);
+        if (Build.VERSION.SDK_INT >= 33 && WakeWordService.isSupported(requireContext())) {
+            refreshWakePermission();
+            switchHeySwara.setOnCheckedChangeListener((b, checked) -> {
+                if (updatingWakeSwitch) return;
+                if (checked && (!hasPermission(Manifest.permission.RECORD_AUDIO)
+                        || !hasPermission(Manifest.permission.POST_NOTIFICATIONS))) {
+                    askMicrophone.launch(new String[] {Manifest.permission.RECORD_AUDIO,
+                            Manifest.permission.POST_NOTIFICATIONS});
+                } else {
+                    WakeWordService.setEnabled(requireContext(), checked);
+                    refreshWakePermission();
+                }
+            });
+        } else {
+            switchHeySwara.setVisibility(View.GONE);
+        }
 
         tvLibraryHeader = view.findViewById(R.id.tvLibraryHeader);
         cardLibraryContainer = view.findViewById(R.id.cardLibraryContainer);
@@ -164,7 +258,7 @@ public class SettingsFragment extends Fragment {
         switchAutoplay.setOnCheckedChangeListener((b, checked) ->
                 com.psthetech.swara.data.preference.LibraryPreferences.setAutoplayEnabled(requireContext(), checked));
 
-        com.google.android.material.materialswitch.MaterialSwitch switchDeckPlayer =
+        MaterialSwitch switchDeckPlayer =
                 view.findViewById(R.id.switchDeckPlayer);
         switchDeckPlayer.setChecked(
                 com.psthetech.swara.data.preference.PlayerSkinPreferences.deckEnabled(requireContext()));
@@ -177,6 +271,8 @@ public class SettingsFragment extends Fragment {
         cardHistoryContainer = view.findViewById(R.id.cardHistoryContainer);
         btnHistoryExport = view.findViewById(R.id.btnHistoryExport);
         btnHistoryImport = view.findViewById(R.id.btnHistoryImport);
+        view.findViewById(R.id.btnListenBrainz).setOnClickListener(v ->
+                new ListenBrainzDialog().show(getParentFragmentManager(), ListenBrainzDialog.TAG));
         historyProgress = view.findViewById(R.id.historyProgress);
         btnHistoryExport.setOnClickListener(v -> createHistoryFile.launch(
                 "swara-wrapped-" + new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date()) + ".json"));
@@ -222,6 +318,37 @@ public class SettingsFragment extends Fragment {
         manager.getActiveColorTheme().observe(getViewLifecycleOwner(), colorTheme -> updateAdaptersState());
     }
 
+    private void updatePalettePicker(MaterialButton picker) {
+        rvColorThemes.setVisibility(palettesExpanded ? View.VISIBLE : View.GONE);
+        picker.setText(palettesExpanded ? R.string.settings_hide_palettes : R.string.settings_choose_palette);
+    }
+
+    private boolean hasPermission(String permission) {
+        return requireContext().checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void refreshWakePermission() {
+        View view = getView();
+        if (view == null || Build.VERSION.SDK_INT < 33 || !WakeWordService.isSupported(requireContext())) return;
+        boolean microphone = hasPermission(Manifest.permission.RECORD_AUDIO);
+        boolean notifications = hasPermission(Manifest.permission.POST_NOTIFICATIONS);
+        boolean permitted = microphone && notifications;
+        boolean enabled = WakeWordService.isEnabled(requireContext());
+        if (enabled && !permitted) WakeWordService.setEnabled(requireContext(), false);
+        MaterialSwitch toggle = view.findViewById(R.id.switchHeySwara);
+        TextView summary = view.findViewById(R.id.tvHeySwaraPermission);
+        updatingWakeSwitch = true;
+        toggle.setChecked(enabled && permitted);
+        updatingWakeSwitch = false;
+        summary.setVisibility(permitted ? View.GONE : View.VISIBLE);
+        if (!permitted) summary.setText(wakePermissionMessage(microphone, notifications));
+    }
+
+    private static int wakePermissionMessage(boolean microphone, boolean notifications) {
+        if (!microphone && !notifications) return R.string.settings_voice_needs_both;
+        return microphone ? R.string.settings_voice_needs_notifications : R.string.settings_voice_needs_microphone;
+    }
+
     private void setHistoryBusy(boolean busy) {
         if (getView() == null) return;
         historyProgress.setVisibility(busy ? View.VISIBLE : View.GONE);
@@ -264,18 +391,22 @@ public class SettingsFragment extends Fragment {
         if (tokens == null || getView() == null) return;
         layoutSettingsRoot.setBackgroundColor(tokens.getBackgroundColor());
         tvSettingsTitle.setTextColor(tokens.getTextPrimaryColor());
-        tvThemeHeader.setTextColor(tokens.getAccentColor());
-        if (tvColorThemeHeader != null) tvColorThemeHeader.setTextColor(tokens.getAccentColor());
+        int accent = tokens.getReadableAccentColor();
+        tvThemeHeader.setTextColor(accent);
+        if (tvColorThemeHeader != null) tvColorThemeHeader.setTextColor(accent);
+        ((TextView) getView().findViewById(R.id.tvVoiceHeader)).setTextColor(accent);
+        ((TextView) getView().findViewById(R.id.tvConnectionsHeader)).setTextColor(accent);
+        ((TextView) getView().findViewById(R.id.tvHeySwaraPermission)).setTextColor(tokens.getTextSecondaryColor());
         btnBack.setColorFilter(tokens.getTextPrimaryColor());
 
         // Dynamic radio button tint — checked = accent, unchecked = primary text
-        android.content.res.ColorStateList radioTint = new android.content.res.ColorStateList(
+        ColorStateList radioTint = new ColorStateList(
                 new int[][]{
                         new int[]{android.R.attr.state_checked},
                         new int[]{}
                 },
                 new int[]{
-                        tokens.getAccentColor(),
+                        accent,
                         tokens.getTextPrimaryColor()
                 }
         );
@@ -289,16 +420,31 @@ public class SettingsFragment extends Fragment {
         MorphismThemeManager.getInstance().applyToCard(cardThemeContainer, tokens);
         MorphismThemeManager.getInstance().applyToCard(
                 getView().findViewById(R.id.cardPlayerSkin), tokens);
-        ((TextView) getView().findViewById(R.id.switchDeckPlayer))
-                .setTextColor(tokens.getTextPrimaryColor());
+        tintSwitch(getView().findViewById(R.id.switchDeckPlayer), tokens);
         ((TextView) getView().findViewById(R.id.tvDeckPlayerSummary))
                 .setTextColor(tokens.getTextSecondaryColor());
-        if (tvLibraryHeader != null) tvLibraryHeader.setTextColor(tokens.getAccentColor());
+        if (tvLibraryHeader != null) tvLibraryHeader.setTextColor(accent);
         if (cardLibraryContainer != null) MorphismThemeManager.getInstance().applyToCard(cardLibraryContainer, tokens);
-        if (switchHideShortClips != null) switchHideShortClips.setTextColor(tokens.getTextPrimaryColor());
-        if (switchAutoplay != null) switchAutoplay.setTextColor(tokens.getTextPrimaryColor());
-        if (tvHistoryHeader != null) tvHistoryHeader.setTextColor(tokens.getAccentColor());
+        tintSwitch(switchHideShortClips, tokens);
+        tintSwitch(switchAutoplay, tokens);
+        if (tvHistoryHeader != null) tvHistoryHeader.setTextColor(accent);
         if (tvHistoryBody != null) tvHistoryBody.setTextColor(tokens.getTextSecondaryColor());
         if (cardHistoryContainer != null) MorphismThemeManager.getInstance().applyToCard(cardHistoryContainer, tokens);
+        SettingsControls.tintButton((MaterialButton) btnHistoryExport, tokens, true);
+        for (int id : new int[]{R.id.btnHistoryImport, R.id.btnListenBrainz,
+                R.id.btnLanSharing, R.id.btnVoiceLanguage, R.id.btnHttpsAudio}) {
+            SettingsControls.tintButton(requireView().findViewById(id), tokens, false);
+        }
+        historyProgress.setIndeterminateTintList(ColorStateList.valueOf(accent));
+    }
+
+    private static void tintSwitch(MaterialSwitch control, DesignTokens tokens) {
+        int accent = tokens.getReadableAccentColor();
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        control.setTextColor(tokens.getTextPrimaryColor());
+        control.setTrackTintList(new ColorStateList(states,
+                new int[]{accent, tokens.getSurfaceVariantColor()}));
+        control.setThumbTintList(new ColorStateList(states,
+                new int[]{SettingsControls.onAccent(accent), tokens.getIconSecondaryColor()}));
     }
 }

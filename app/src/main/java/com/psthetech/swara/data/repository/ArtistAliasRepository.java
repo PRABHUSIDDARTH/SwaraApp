@@ -105,12 +105,12 @@ public class ArtistAliasRepository {
             }
         }
         if (schedule) {
-            executor.execute(this::rebuild);
+            executor.execute(() -> rebuild(false));
         }
         return new Snapshot(r, v);
     }
 
-    /** Bumps after every rebuild. */
+    /** Bumps when the merges change. */
     public LiveData<Long> version() {
         return versionLive;
     }
@@ -121,7 +121,7 @@ public class ArtistAliasRepository {
             // Ignore a target that already resolves back to fromKey (would form a cycle).
             if (fromKey.equals(current.resolve(toKey))) return;
             dao.upsert(new ArtistAlias(fromKey, toKey, System.currentTimeMillis()));
-            rebuild();
+            rebuild(true);
         });
     }
 
@@ -129,7 +129,7 @@ public class ArtistAliasRepository {
         if (fromKey == null) return;
         executor.execute(() -> {
             dao.upsert(new ArtistAlias(fromKey, null, System.currentTimeMillis()));
-            rebuild();
+            rebuild(true);
         });
     }
 
@@ -137,11 +137,16 @@ public class ArtistAliasRepository {
         if (fromKey == null) return;
         executor.execute(() -> {
             dao.delete(fromKey);
-            rebuild();
+            rebuild(true);
         });
     }
 
-    private void rebuild() {
+    /**
+     * @param edited the user changed an override, which is always announced. A mere library reload is
+     *               not when it changes nothing: listeners reload the library, which would come back
+     *               here without end.
+     */
+    private void rebuild(boolean edited) {
         int libVer;
         synchronized (lock) {
             libVer = libraryVersion.getAsInt();
@@ -155,9 +160,10 @@ public class ArtistAliasRepository {
         ArtistAliasResolver built = ArtistAliasResolver.build(songs.get(), overrides);
         long v;
         synchronized (lock) {
-            current = built;
             builtLibraryVersion = libVer;
             rebuildScheduled = false;
+            if (!edited && built.sameAs(current)) return;
+            current = built;
             v = ++version;
         }
         if (com.psthetech.swara.BuildConfig.DEBUG) {

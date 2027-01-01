@@ -13,7 +13,10 @@ import java.util.function.Function;
 import org.json.JSONObject;
 
 /** What the song list can be ordered by. Zero or blank means unknown, and sorts last. */
-record SongDetails(long added, long bytes, long durationMs, String artist) {
+record SongDetails(long added, long bytes, long durationMs, String artist, String title, String album) {
+    SongDetails(long added, long bytes, long durationMs, String artist) {
+        this(added, bytes, durationMs, artist, "", "");
+    }
     static final SongDetails UNKNOWN = new SongDetails(0, 0, 0, "");
 
     enum Order {
@@ -70,7 +73,7 @@ record SongDetails(long added, long bytes, long durationMs, String artist) {
         try {
             output = Files.createTempFile("swara-probe-", ".json");
             Process process = new ProcessBuilder("ffprobe", "-v", "error", "-show_entries",
-                    "format=duration:format_tags=artist", "-of", "json", file.toString())
+                    "format=duration:format_tags=artist,title,album", "-of", "json", file.toString())
                     .redirectOutput(output.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
             if (!process.waitFor(10, TimeUnit.SECONDS)) {
                 process.destroyForcibly();
@@ -79,12 +82,16 @@ record SongDetails(long added, long bytes, long durationMs, String artist) {
             JSONObject format = new JSONObject(Files.readString(output)).optJSONObject("format");
             if (format == null) return this;
             JSONObject tags = format.optJSONObject("tags");
-            String name = tags == null ? "" : tags.optString("artist", tags.optString("ARTIST"));
-            return new SongDetails(added, bytes, Math.round(format.optDouble("duration", 0) * 1000), name);
+            return new SongDetails(added, bytes, Math.round(format.optDouble("duration", 0) * 1000),
+                    tag(tags, "artist"), tag(tags, "title"), tag(tags, "album"));
         } catch (IOException | org.json.JSONException e) {
             return this;
         } finally {
             if (output != null) output.toFile().delete();
         }
+    }
+
+    private static String tag(JSONObject tags, String key) {
+        return tags == null ? "" : tags.optString(key, tags.optString(key.toUpperCase(Locale.ROOT)));
     }
 }

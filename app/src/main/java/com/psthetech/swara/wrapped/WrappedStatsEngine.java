@@ -43,6 +43,8 @@ public final class WrappedStatsEngine {
 
         Map<Long, long[]> perSong = new HashMap<>(); // playedMs, plays, repeats, skips, vibeStarts
         Map<Integer, Long> perDay = new HashMap<>();
+        Map<Long, Integer> firstDayInPeriod = new HashMap<>();
+        Map<Long, Long> openingDayTracks = new HashMap<>();
         for (DailyRow r : dailyInPeriod) {
             if (!p.contains(r.day)) continue;
             long[] s = perSong.computeIfAbsent(r.songId, k -> new long[5]);
@@ -53,7 +55,37 @@ public final class WrappedStatsEngine {
             s[4] += r.vibeStarts;
             b.totalMs += r.playedMs;
             b.vibeStarts += r.vibeStarts;
-            if (r.playedMs > 0 || r.plays > 0) perDay.merge(r.day, r.playedMs, Long::sum);
+            if (r.playedMs > 0 || r.plays > 0) {
+                perDay.merge(r.day, r.playedMs, Long::sum);
+                firstDayInPeriod.merge(r.songId, r.day, Math::min);
+                if (b.openingDay == 0 || r.day < b.openingDay) {
+                    b.openingDay = r.day;
+                    openingDayTracks.clear();
+                }
+                if (r.day == b.openingDay && snapshots.containsKey(r.songId)) {
+                    openingDayTracks.merge(r.songId, r.playedMs, Long::sum);
+                }
+            }
+        }
+
+        b.openingSongId = openingDayTracks.entrySet().stream()
+                .min(Comparator.<Map.Entry<Long, Long>>comparingLong(e -> -e.getValue())
+                        .thenComparingLong(Map.Entry::getKey))
+                .map(Map.Entry::getKey).orElse(-1L);
+        if (p.kind == Period.Kind.YEAR) {
+            long[] months = new long[Day.month(p.end)];
+            for (Map.Entry<Integer, Long> day : perDay.entrySet()) {
+                months[Day.month(day.getKey()) - 1] += day.getValue();
+            }
+            for (long month : months) b.monthMs.add(month);
+            int previousYear = Day.year(p.start) - 1;
+            int lastMonth = Day.month(p.end);
+            int previousEnd = Math.min(previousYear * 10000 + p.end % 10000, Day.monthEnd(previousYear, lastMonth));
+            for (DailyRow row : dailyBefore) {
+                if (row.day >= Day.monthStart(previousYear, 1) && row.day <= previousEnd) {
+                    b.previousYearMs += row.playedMs;
+                }
+            }
         }
 
         // Top songs by playedMs (ties: lower songId).
@@ -61,6 +93,8 @@ public final class WrappedStatsEngine {
         for (Long id : byTime) {
             if (perSong.get(id)[0] <= 0 || b.topSongIds.size() >= TOP_N) break;
             b.topSongIds.add(id);
+            long[] counts = perSong.get(id);
+            b.topTrackDetails.put(id, new WrappedStats.TrackDetail(counts[0], counts[1], firstDayInPeriod.get(id)));
         }
         if (!b.topSongIds.isEmpty()) b.topSongMs = perSong.get(b.topSongIds.get(0))[0];
 
@@ -80,6 +114,7 @@ public final class WrappedStatsEngine {
         for (String k : artists) {
             if (b.topArtistKeys.size() >= TOP_N) break;
             b.topArtistKeys.add(k);
+            b.topArtistMs.add(artistMs.get(k));
             b.topArtistNames.add(artistName.get(k) != null ? artistName.get(k) : k);
         }
 
@@ -112,6 +147,11 @@ public final class WrappedStatsEngine {
         b.mostRepeatedSongId = topWithMinimum(perSong, 2, MIN_REPEATS_OR_SKIPS);
         if (b.mostRepeatedSongId != -1) b.mostRepeatedCount = (int) perSong.get(b.mostRepeatedSongId)[2];
         b.mostSkippedSongId = topWithMinimum(perSong, 3, MIN_REPEATS_OR_SKIPS);
+        if (b.mostSkippedSongId != -1) {
+            long[] counts = perSong.get(b.mostSkippedSongId);
+            b.mostSkippedStarts = counts[1];
+            b.mostSkippedCount = counts[3];
+        }
 
         // Hours.
         long[] byHour = new long[24];
@@ -163,6 +203,7 @@ public final class WrappedStatsEngine {
 
         // Song info for every referenced id.
         List<Long> refs = new ArrayList<>(b.topSongIds);
+        refs.add(b.openingSongId);
         refs.add(b.topVibeSongId);
         refs.add(b.mostRepeatedSongId);
         refs.add(b.mostSkippedSongId);

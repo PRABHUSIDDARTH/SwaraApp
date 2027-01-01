@@ -2,7 +2,7 @@ package com.psthetech.swara.voice.intent;
 
 /** Immutable result of parsing a voice transcript. */
 public final class VoiceIntent {
-    public enum Type { PLAY_ANY, PLAY_ARTIST, PLAY_ALBUM, PAUSE, RESUME, NEXT, PREVIOUS, UNKNOWN }
+    public enum Type { PLAY_ANY, PLAY_ARTIST, PLAY_ALBUM, PLAY_PLAYLIST, PAUSE, RESUME, NEXT, PREVIOUS, UNKNOWN }
 
     private final Type type;
     private final String query;

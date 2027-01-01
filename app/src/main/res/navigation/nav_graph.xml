@@ -32,7 +32,17 @@
         <action
             android:id="@+id/action_library_to_artistDetail"
             app:destination="@id/artistDetailFragment" />
+        <action
+            android:id="@+id/action_library_to_downloads"
+            app:destination="@id/downloadsFragment" />
     </fragment>
+
+    <fragment
+        android:id="@+id/downloadsFragment"
+        android:name="com.psthetech.swara.download.DownloadsFragment"
+        android:label="@string/downloads_title"
+        tools:targetApi="29"
+        tools:layout="@layout/fragment_downloads" />
 
     <fragment
         android:id="@+id/albumDetailFragment"
@@ -91,6 +101,21 @@
         <action
             android:id="@+id/action_playlists_to_detail"
             app:destination="@id/playlistDetailFragment" />
+        <action
+            android:id="@+id/action_playlists_to_import"
+            app:destination="@id/playlistImportFragment" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/playlistImportFragment"
+        android:name="com.psthetech.swara.ui.playlists.PlaylistImportFragment"
+        android:label="@string/playlist_import_title"
+        tools:layout="@layout/fragment_playlist_import">
+        <action
+            android:id="@+id/action_playlist_import_to_detail"
+            app:destination="@id/playlistDetailFragment"
+            app:popUpTo="@id/playlistImportFragment"
+            app:popUpToInclusive="true" />
     </fragment>
 
     <fragment

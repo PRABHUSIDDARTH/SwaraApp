@@ -6,9 +6,7 @@
     android:layout_height="wrap_content"
     android:minHeight="@dimen/mini_player_height"
     android:orientation="vertical"
-    android:clipToOutline="true"
-    android:clickable="true"
-    android:focusable="true">
+    android:clipToOutline="true">
 
     <!-- Progress line at top (gold) -->
     <View
@@ -25,6 +23,17 @@
         android:gravity="center_vertical"
         android:paddingHorizontal="@dimen/dp_12">
 
+        <LinearLayout
+            android:id="@+id/miniPlayerSummary"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="@dimen/btn_min_touch_target"
+            android:gravity="center_vertical"
+            android:clickable="true"
+            android:focusable="true"
+            android:orientation="horizontal">
+
         <!-- Artwork with 12dp rounded corners -->
         <com.google.android.material.imageview.ShapeableImageView
             android:id="@+id/ivArtwork"
@@ -34,13 +43,14 @@
             android:background="@color/swara_surface_3"
             android:src="@drawable/ic_artwork_fallback"
             app:shapeAppearanceOverlay="@style/ShapeAppearance.Swara.RoundedCorner.12dp"
-            android:contentDescription="@string/cd_song_thumbnail" />
+            android:importantForAccessibility="no" />
 
         <!-- Title + artist -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:importantForAccessibility="noHideDescendants"
             android:orientation="vertical"
             android:layout_marginStart="@dimen/dp_12"
             android:layout_marginEnd="@dimen/dp_8">
@@ -53,11 +63,7 @@
                 android:textColor="@color/swara_text_primary"
                 android:fontFamily="sans-serif-medium"
                 android:maxLines="1"
-                android:ellipsize="marquee"
-                android:focusable="true"
-                android:focusableInTouchMode="true"
-                android:marqueeRepeatLimit="marquee_forever"
-                android:scrollHorizontally="true" />
+                android:ellipsize="end" />
 
             <TextView
                 android:id="@+id/tvArtist"
@@ -70,12 +76,14 @@
                 android:ellipsize="end" />
 
         </LinearLayout>
+        </LinearLayout>
 
         <!-- Sound Vibration Mini Wave -->
         <com.psthetech.swara.ui.widget.AudioWaveView
             android:id="@+id/miniAudioWaveView"
             android:layout_width="48dp"
             android:layout_height="24dp"
+            android:importantForAccessibility="no"
             android:layout_marginEnd="6dp" />
 
         <!-- Play/Pause button -->

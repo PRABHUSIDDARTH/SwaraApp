@@ -22,7 +22,7 @@
         android:layout_marginBottom="8dp"
         android:fontFamily="sans-serif-medium"
         android:text="@string/artist_picker_title"
-        android:textColor="@color/swara_text_primary"
+        android:textColor="?attr/colorOnSurface"
         android:textSize="20sp"
         android:textStyle="bold" />
 
@@ -39,8 +39,8 @@
         android:importantForAutofill="no"
         android:inputType="text"
         android:maxLines="1"
-        android:textColor="@color/swara_text_primary"
-        android:textColorHint="@color/swara_text_muted"
+        android:textColor="?attr/colorOnSurface"
+        android:textColorHint="?android:attr/textColorSecondary"
         android:textSize="16sp" />
 
     <androidx.recyclerview.widget.RecyclerView

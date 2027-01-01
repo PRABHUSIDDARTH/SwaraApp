@@ -73,7 +73,8 @@ public class AlbumAdapter extends ListAdapter<Album, AlbumAdapter.AlbumViewHolde
         public void bind(Album album, OnAlbumClickListener listener) {
             albumTitle.setText(album.getTitle());
             albumArtist.setText(album.getArtist());
-            String tracksText = album.getSongCount() + (album.getSongCount() == 1 ? " track" : " tracks");
+            int count = album.getSongCount();
+            String tracksText = itemView.getResources().getQuantityString(R.plurals.library_track_count, count, count);
             albumTracks.setText(tracksText);
 
             com.psthetech.swara.ui.theme.DesignTokens tokens =

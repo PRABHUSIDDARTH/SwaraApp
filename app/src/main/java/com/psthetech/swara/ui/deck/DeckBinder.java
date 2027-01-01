@@ -29,7 +29,6 @@ public final class DeckBinder {
     private boolean shuffle;
     private boolean repeat;
     private boolean favorite;
-    private boolean sleeping;
     private boolean vibe;
     @Nullable private KorokaeState.Status korokae;
 
@@ -126,10 +125,6 @@ public final class DeckBinder {
         render();
     }
 
-    public void setSleepTimer(boolean on) {
-        sleeping = on;
-        render();
-    }
 
     public void setVibe(boolean on) {
         vibe = on;
@@ -150,7 +145,6 @@ public final class DeckBinder {
         ImageView heart = root.findViewById(R.id.btnFavorite);
         heart.setColorFilter(favorite ? p.accentText : p.textSecondary);
 
-        toggle(R.id.btnSleepTimer, sleeping, p);
         toggle(R.id.btnVibe, vibe, p);
         boolean karaoke = korokae == KorokaeState.Status.ACTIVE
                 || korokae == KorokaeState.Status.PROCESSING;

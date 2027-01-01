@@ -1,5 +1,6 @@
 package com.psthetech.swara.ui.nowplaying;
 
+import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.LayoutInflater;
@@ -19,7 +20,6 @@ import com.psthetech.swara.R;
 import com.psthetech.swara.audio.EqPresets;
 import com.psthetech.swara.audio.SwaraEqualizer;
 import com.psthetech.swara.ui.theme.DesignTokens;
-import com.psthetech.swara.ui.theme.MorphismThemeManager;
 import com.psthetech.swara.ui.widget.EqBandSlider;
 
 /** In-app equalizer: on/off, preset chips (plus Custom) and five band sliders. */
@@ -35,6 +35,7 @@ public class EqualizerBottomSheet extends BottomSheetDialogFragment
     private MaterialSwitch enableSwitch;
     private final EqBandSlider[] sliders = new EqBandSlider[EqPresets.BANDS];
     private final TextView[] dbLabels = new TextView[EqPresets.BANDS];
+    private final TextView[] frequencies = new TextView[EqPresets.BANDS];
     private boolean binding;
 
     @Nullable @Override
@@ -47,12 +48,6 @@ public class EqualizerBottomSheet extends BottomSheetDialogFragment
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         eq = SwaraEqualizer.get(requireContext());
-
-        DesignTokens t = MorphismThemeManager.getInstance().getCurrentTokens();
-        if (t != null) view.setBackgroundColor(t.getSurfaceColor());
-        int accent = t != null ? t.getAccentColor() : 0xFF1DB954;
-        int textPrimary = t != null ? t.getTextPrimaryColor() : 0xFFFFFFFF;
-        int textSecondary = t != null ? t.getTextSecondaryColor() : 0xB3FFFFFF;
 
         chips = view.findViewById(R.id.chipsPresets);
         enableSwitch = view.findViewById(R.id.switchEq);
@@ -79,7 +74,6 @@ public class EqualizerBottomSheet extends BottomSheetDialogFragment
             bands.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             TextView db = new TextView(requireContext());
-            db.setTextColor(textSecondary);
             db.setTextSize(12);
             db.setGravity(Gravity.CENTER);
             dbLabels[i] = db;
@@ -87,7 +81,6 @@ public class EqualizerBottomSheet extends BottomSheetDialogFragment
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             EqBandSlider s = new EqBandSlider(requireContext());
-            s.setColors(0x33FFFFFF, accent, textPrimary);
             s.setContentDescription(freqLabel(EqPresets.REF_FREQS_HZ[i]));
             s.setOnChange((mb, fromUser) -> {
                 if (fromUser) eq.setBandLevel(band, mb);
@@ -96,14 +89,39 @@ public class EqualizerBottomSheet extends BottomSheetDialogFragment
             col.addView(s, new LinearLayout.LayoutParams((int) (48 * dp), getResources().getDimensionPixelSize(R.dimen.eq_slider_height)));
 
             TextView hz = new TextView(requireContext());
-            hz.setTextColor(textSecondary);
             hz.setTextSize(12);
             hz.setGravity(Gravity.CENTER);
             hz.setText(freqLabel(EqPresets.REF_FREQS_HZ[i]));
+            frequencies[i] = hz;
             col.addView(hz, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
+        PlaybackSheetTheme.observe(this, tokens -> applyColors(view, tokens));
         bind();
+    }
+
+    private void applyColors(View view, DesignTokens tokens) {
+        PlaybackSheetTheme.text(view, tokens.getDialogTextColor(), R.id.tvEqTitle);
+        PlaybackSheetTheme.styleSwitch(enableSwitch, tokens);
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        ColorStateList chipBackground = new ColorStateList(states, new int[]{
+                tokens.getSelectedColor(), tokens.getSurfaceVariantColor()
+        });
+        ColorStateList chipText = new ColorStateList(states, new int[]{
+                tokens.getReadableAccentColor(), tokens.getDialogTextColor()
+        });
+        for (int index = 0; index < chips.getChildCount(); index++) {
+            Chip chip = (Chip) chips.getChildAt(index);
+            chip.setChipBackgroundColor(chipBackground);
+            chip.setTextColor(chipText);
+            chip.setCheckedIconTint(ColorStateList.valueOf(tokens.getReadableAccentColor()));
+        }
+        for (int band = 0; band < sliders.length; band++) {
+            dbLabels[band].setTextColor(tokens.getDialogSecondaryTextColor());
+            frequencies[band].setTextColor(tokens.getDialogSecondaryTextColor());
+            sliders[band].setColors(tokens.getTextTertiaryColor(), tokens.getReadableAccentColor(),
+                    tokens.getDialogTextColor());
+        }
     }
 
     @Override public void onStart() {

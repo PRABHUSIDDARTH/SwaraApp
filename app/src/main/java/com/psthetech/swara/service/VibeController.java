@@ -338,6 +338,7 @@ final class VibeController {
         final long reseedId = vibe && vibePickIds.isEmpty() ? startSongId : -1;
         final MoodLabel seededOverride = startOverride;
         final int plannedCount = needed;
+        final boolean shuffled = player.getShuffleModeEnabled();
 
         gate.start(gen);
         recheckPending = false;
@@ -348,6 +349,15 @@ final class VibeController {
             VibeSession reseeded = null;
             MoodLabel reseededOverride = null;
             try {
+                if (!vibe) {
+                    for (Song s : nextInLibrary(anchor == null ? currentId : anchor.getId(), queueIds, shuffled)) {
+                        items.add(MediaItemFactory.toMediaItem(context, s));
+                        ids.add(s.getId());
+                    }
+                    mainHandler.post(() -> onRefillLanded(gen, false, false, requestCurrentId,
+                            requestCount, requestLastId, items, ids, null, null));
+                    return;
+                }
                 if (reseedId > 0) {
                     MoodLabel override = recommendations.overrideOf(reseedId);
                     if (override != seededOverride) {
@@ -395,6 +405,25 @@ final class VibeController {
             // Fire-and-forget: improves the next refill without holding this one.
             recommendations.analyzeInBackground(background, () -> released);
         });
+    }
+
+    /** Outside Vibe Mode the library simply plays on, by title, or in any order while shuffling. */
+    private List<Song> nextInLibrary(long afterId, List<Long> queued, boolean shuffled) {
+        List<Song> library = MusicRepository.getCachedLibrarySongs();
+        if (library.isEmpty()) library = new MusicRepository(context).loadAllSongsBlocking();
+        library = new ArrayList<>(library);
+        if (shuffled) {
+            java.util.Collections.shuffle(library);
+        } else {
+            library.sort(java.util.Comparator.comparing((Song s) -> s.getTitle() == null ? "" : s.getTitle(),
+                    String.CASE_INSENSITIVE_ORDER).thenComparingLong(Song::getId));
+        }
+        java.util.Map<Long, Song> byId = new java.util.LinkedHashMap<>();
+        for (Song s : library) byId.put(s.getId(), s);
+        List<Song> next = new ArrayList<>();
+        for (long id : VibeQueuePolicy.nextInLibrary(new ArrayList<>(byId.keySet()), afterId,
+                new HashSet<>(queued), AUTOPLAY_PICKS)) next.add(byId.get(id));
+        return next;
     }
 
     private void onRefillLanded(int gen, boolean vibe, boolean replace, String requestCurrentId,

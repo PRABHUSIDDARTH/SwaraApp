@@ -71,9 +71,10 @@ public class SwaraApplication extends Application {
         // Daily "For you" mix refresh
         com.psthetech.swara.vibe.android.MixRefreshWorker.enqueuePeriodic(this);
 
-        // First run / empty table: build mixes now instead of waiting for the daily run
+        // First run, or not refreshed yet today: build mixes now instead of waiting for the daily run
         dbExecutor.execute(() -> {
-            if (AppDatabase.getInstance(this).mixDao().count() == 0) {
+            if (com.psthetech.swara.vibe.android.MixRefreshWorker.isStale(
+                    AppDatabase.getInstance(this).mixDao().all())) {
                 com.psthetech.swara.vibe.android.MixRefreshWorker.refreshNow(this);
             }
         });

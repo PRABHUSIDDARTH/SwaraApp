@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Deck action keys: Karaoke | Vibe | Sleep | Volume | EQ. -->
+<!-- Deck quick modes and secondary playback settings. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -9,9 +9,8 @@
 
     <com.psthetech.swara.ui.deck.DeckKeyLayout
         android:id="@+id/btnKorokae"
-        android:layout_width="0dp"
+        android:layout_width="@dimen/btn_min_touch_target"
         android:layout_height="@dimen/deck_action_height"
-        android:layout_weight="1"
         android:gravity="center"
         android:contentDescription="@string/korokae_mode">
 
@@ -33,9 +32,8 @@
 
     <com.psthetech.swara.ui.deck.DeckKeyLayout
         android:id="@+id/btnVibe"
-        android:layout_width="0dp"
+        android:layout_width="@dimen/btn_min_touch_target"
         android:layout_height="@dimen/deck_action_height"
-        android:layout_weight="1"
         android:gravity="center"
         android:contentDescription="@string/cd_vibe_mode">
 
@@ -55,27 +53,5 @@
             android:visibility="gone" />
     </com.psthetech.swara.ui.deck.DeckKeyLayout>
 
-    <com.psthetech.swara.ui.deck.DeckKeyView
-        android:id="@+id/btnSleepTimer"
-        android:layout_width="0dp"
-        android:layout_height="@dimen/deck_action_height"
-        android:layout_weight="1"
-        android:src="@drawable/ic_timer"
-        android:contentDescription="@string/sleep_timer" />
-
-    <com.psthetech.swara.ui.deck.DeckKeyView
-        android:id="@+id/btnVolume"
-        android:layout_width="0dp"
-        android:layout_height="@dimen/deck_action_height"
-        android:layout_weight="1"
-        android:src="@drawable/ic_speaker"
-        android:contentDescription="@string/volume" />
-
-    <com.psthetech.swara.ui.deck.DeckKeyView
-        android:id="@+id/btnEqualizer"
-        android:layout_width="0dp"
-        android:layout_height="@dimen/deck_action_height"
-        android:layout_weight="1"
-        android:src="@drawable/ic_equalizer"
-        android:contentDescription="@string/equalizer" />
+    <include layout="@layout/view_np_playback_options" />
 </LinearLayout>

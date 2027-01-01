@@ -31,7 +31,7 @@ public final class LibraryPreferences {
         return hideShortClips(context) ? SHORT_CLIP_THRESHOLD_MS : 0L;
     }
 
-    /** Autoplay: append similar songs when the queue reaches its last item. Default on. */
+    /** Autoplay: continue with the library when the queue reaches its last item. Default on. */
     public static boolean autoplayEnabled(@NonNull Context context) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getBoolean(KEY_AUTOPLAY, true);

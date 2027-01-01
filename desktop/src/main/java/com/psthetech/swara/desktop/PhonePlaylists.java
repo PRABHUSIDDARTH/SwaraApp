@@ -8,7 +8,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
-import javax.swing.Timer;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -27,7 +26,6 @@ final class PhonePlaylists {
         thread.setDaemon(true);
         return thread;
     });
-    private final Timer poll = new Timer(10_000, event -> refresh());
     private List<Playlist> playlists = List.of();
     /** Receives the phone's favorite song ids after every reply that has them. */
     java.util.function.Consumer<java.util.Set<String>> favorites = ids -> {};
@@ -44,9 +42,9 @@ final class PhonePlaylists {
         return playlists.stream().filter(p -> p.id() == id).findFirst().orElse(null);
     }
 
-    void start() { poll.start(); refresh(); }
+    void start() { refresh(); }
 
-    void stop() { poll.stop(); io.shutdownNow(); }
+    void stop() { io.shutdownNow(); }
 
     void refresh() { send(new JSONObject().put("op", "list"), false); }
 
@@ -83,7 +81,7 @@ final class PhonePlaylists {
                     }
                 });
             } catch (IOException | org.json.JSONException e) {
-                // A missed background read is retried in ten seconds; a lost change must be reported.
+                // A missed background read is retried at the next refresh; a lost change must be reported.
                 if (userAction) SwingUtilities.invokeLater(() ->
                         problem.accept("The phone did not save that change. Keep sharing on and update the phone app."));
             }

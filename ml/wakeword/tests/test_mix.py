@@ -4,6 +4,7 @@ import yaml
 from wakeword.data.mix import MixConfig, make_example
 
 SR = 16000
+WINDOW = 24000
 NOFX = {"reverb_p": 0.0, "cheap_mic_p": 0.0, "gain_db": [0.0, 0.0]}
 
 
@@ -17,9 +18,9 @@ def _bg(seed=2):
     return (0.1 * r.standard_normal(SR * 3)).astype(np.float32)
 
 
-def test_output_length_16000():
+def test_output_length():
     out = make_example(_clip(), _bg(), 5.0, np.random.default_rng(0))
-    assert out.shape == (16000,) and out.dtype == np.float32
+    assert out.shape == (WINDOW,) and out.dtype == np.float32
     assert np.max(np.abs(out)) <= 1.0
 
 
@@ -43,17 +44,17 @@ def test_clip_ends_in_last_200ms():
     for seed in range(30):
         _, _, span = make_example(_clip(4000), _bg(), 5.0, np.random.default_rng(seed),
                                   NOFX, return_parts=True)
-        assert SR - 3200 <= span.stop <= SR
+        assert WINDOW - 8000 <= span.stop <= WINDOW
 
 
 def test_long_clip_is_truncated_to_window():
     out = make_example(_clip(40000), _bg(), 5.0, np.random.default_rng(0))
-    assert out.shape == (16000,)
+    assert out.shape == (WINDOW,)
 
 
 def test_short_background_is_tiled():
     out = make_example(_clip(), _bg()[:500], 5.0, np.random.default_rng(0))
-    assert out.shape == (16000,)
+    assert out.shape == (WINDOW,)
 
 
 def test_cheap_mic_band_limits():
@@ -67,20 +68,20 @@ def test_cheap_mic_band_limits():
 
 
 def test_clips_that_fit_are_preserved_in_full():
-    for n in (14000, 16000):
+    for n in (14000, 24000):
         x = _clip(n) / 3
         for seed in range(20):
             c, _, span = make_example(x, _bg(), 5.0, np.random.default_rng(seed), NOFX, return_parts=True)
             assert span.stop - span.start == n
-            assert span.stop >= SR - 3200
+            assert span.stop >= WINDOW - 8000
             np.testing.assert_allclose(c[span], x, atol=1e-6)
 
 
 def test_overlong_clip_keeps_its_tail():
-    x = _clip(20000) / 3
+    x = _clip(28000) / 3
     c, _, span = make_example(x, _bg(), 5.0, np.random.default_rng(0), NOFX, return_parts=True)
-    assert span == slice(0, SR)
-    np.testing.assert_allclose(c, x[-SR:], atol=1e-6)
+    assert span == slice(0, WINDOW)
+    np.testing.assert_allclose(c, x[-WINDOW:], atol=1e-6)
 
 
 def test_mixconfig_defaults_match_yaml():

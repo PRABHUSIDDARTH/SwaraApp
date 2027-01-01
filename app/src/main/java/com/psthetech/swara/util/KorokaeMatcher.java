@@ -69,6 +69,15 @@ public final class KorokaeMatcher {
             "various artists"
     );
 
+    /** Spellings of "karaoke" found in Indian libraries; used only by {@link #findAlignedMatch}. */
+    private static final String[] INDIC_INDICATORS = {
+            "karoke", "without vocals", "no vocals",
+            "கரோக்கி", "கரோக்கே", "கரோகே", "कराओके", "कैरोके", "కరోకే", "కరావోకే",
+            "ಕರೋಕೆ", "ಕರಾವೋಕೆ", "കരോക്കെ", "കരോക്കേ", "কারাওকে", "કરાઓકે", "ਕਰਾਓਕੇ"
+    };
+    /** Lyrics and position carry over only if the two recordings are the same length. */
+    private static final long ALIGNED_DURATION_MS = 3_000;
+
     private static final Pattern PUNCTUATION_PATTERN = Pattern.compile("[\\p{Punct}&&[^\\w\\s]]");
     private static final Pattern MULTI_SPACE_PATTERN = Pattern.compile("\\s+");
 
@@ -102,6 +111,62 @@ public final class KorokaeMatcher {
         }
 
         return bestCandidate;
+    }
+
+    /**
+     * Finds a karaoke track that can stand in for {@code targetSong} mid-song: the same full title,
+     * a compatible artist and, within a few seconds, the same length. {@link #findBestMatch} is
+     * looser, and would let "Kanmani" pick the karaoke of "Kanmani Anbodu".
+     */
+    @Nullable
+    public static Song findAlignedMatch(@Nullable Song targetSong, @Nullable List<Song> candidates) {
+        if (targetSong == null || candidates == null || targetSong.getDuration() <= 0) return null;
+        String target = titleKey(targetSong.getTitle());
+        String base = withoutIndicators(target);
+        // Nothing to remove, or no title left to compare.
+        if (base.isEmpty() || !base.equals(squash(target))) return null;
+
+        Song best = null;
+        long bestDiff = Long.MAX_VALUE;
+        for (Song candidate : candidates) {
+            if (candidate == null || candidate.getId() == targetSong.getId()) continue;
+            // Cheapest test first: this runs over the whole library.
+            long diff = Math.abs(candidate.getDuration() - targetSong.getDuration());
+            if (diff > ALIGNED_DURATION_MS || diff >= bestDiff) continue;
+            String title = titleKey(candidate.getTitle());
+            String candidateBase = withoutIndicators(title);
+            if (candidateBase.equals(squash(title))) continue; // not a karaoke track
+            if (!candidateBase.equals(base) || !isArtistCompatible(targetSong, candidate)) continue;
+            best = candidate;
+            bestDiff = diff;
+        }
+        return best;
+    }
+
+    /**
+     * Like {@link #normalizeString}, but keeps the vowel signs of Indic scripts. They are combining
+     * marks too, and without them different words become the same.
+     */
+    private static String titleKey(@Nullable String title) {
+        if (title == null) return "";
+        String s = Normalizer.normalize(title, Normalizer.Form.NFKD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}", "")
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("['`\"’‘]", "");
+        return " " + s.replace('_', ' ') + " ";
+    }
+
+    private static String withoutIndicators(String titleKey) {
+        String s = titleKey;
+        for (String indicator : KARAOKE_INDICATORS) s = s.replace(indicator, " ");
+        for (String indicator : INDIC_INDICATORS) {
+            s = s.replace(Normalizer.normalize(indicator, Normalizer.Form.NFKD), " ");
+        }
+        return squash(s);
+    }
+
+    private static String squash(String s) {
+        return s.replaceAll("[\\p{P}\\p{S}\\s]+", " ").trim();
     }
 
     /**

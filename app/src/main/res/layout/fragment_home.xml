@@ -92,7 +92,7 @@
                     android:layout_marginHorizontal="@dimen/dp_16"
                     android:layout_marginTop="@dimen/dp_8"
                     android:layout_marginBottom="@dimen/dp_8"
-                    android:background="@drawable/bg_wrapped_banner"
+                    android:background="?attr/selectableItemBackground"
                     android:clickable="true"
                     android:focusable="true"
                     android:visibility="gone">
@@ -109,7 +109,7 @@
                             android:id="@+id/tvWrappedBannerTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:textColor="#160A26"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="20sp"
                             android:fontFamily="sans-serif-black" />
 
@@ -117,8 +117,9 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
+                            android:id="@+id/tvWrappedBannerSubtitle"
                             android:text="@string/wrapped_banner_sub"
-                            android:textColor="#160A26"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="14sp"
                             android:fontFamily="sans-serif-medium" />
                     </LinearLayout>
@@ -131,7 +132,7 @@
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="@string/wrapped_banner_dismiss"
                         android:src="@drawable/ic_close"
-                        app:tint="#160A26" />
+                        app:tint="?attr/colorOnSurfaceVariant" />
                 </FrameLayout>
 
                 <!-- For you -->
@@ -199,6 +200,9 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/clear"
+                            android:minHeight="48dp"
+                            android:minWidth="48dp"
+                            android:gravity="center"
                             android:textColor="?attr/colorSecondary"
                             android:textSize="13sp"
                             android:background="?attr/selectableItemBackground"
@@ -221,8 +225,7 @@
                     android:id="@+id/sectionPlaylists"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:visibility="gone">
+                    android:orientation="vertical">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -249,7 +252,10 @@
                             android:id="@+id/tvSeeAllPlaylists"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="@string/see_all"
+                            android:text="@string/library_manage_playlists"
+                            android:minHeight="48dp"
+                            android:minWidth="48dp"
+                            android:gravity="center"
                             android:textSize="@dimen/text_body_sm"
                             android:textColor="?attr/colorSecondary"
                             android:paddingStart="@dimen/dp_8"
@@ -259,11 +265,20 @@
 
                     </LinearLayout>
 
+                    <TextView
+                        android:id="@+id/home_playlists_empty"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingHorizontal="@dimen/dp_24"
+                        android:text="@string/library_playlists_first_use"
+                        android:textAppearance="?attr/textAppearanceBodyMedium" />
+
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/rvPlaylists"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
+                        android:visibility="gone"
                         android:paddingHorizontal="@dimen/dp_16"
                         android:clipToPadding="false" />
 

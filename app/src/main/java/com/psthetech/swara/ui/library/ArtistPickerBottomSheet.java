@@ -115,8 +115,10 @@ public class ArtistPickerBottomSheet extends BottomSheetDialogFragment {
             tokens = t;
             getView().setBackground(t.createAmbientDrawable());
             title.setTextColor(t.getTextPrimaryColor());
+            getView().findViewById(R.id.dragPill).setBackgroundTintList(
+                    android.content.res.ColorStateList.valueOf(t.getTextTertiaryColor()));
             search.setTextColor(t.getTextPrimaryColor());
-            search.setHintTextColor(t.getTextTertiaryColor());
+            search.setHintTextColor(t.getSearchHintColor());
             search.setBackground(t.createCardDrawable(requireContext()));
             search.setPadding(dp(16), 0, dp(16), 0);
             adapter.notifyDataSetChanged();

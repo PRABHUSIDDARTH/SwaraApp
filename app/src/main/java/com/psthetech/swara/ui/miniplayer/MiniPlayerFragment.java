@@ -12,6 +12,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.media3.common.Player;
 import androidx.navigation.fragment.NavHostFragment;
 
 import com.psthetech.swara.R;
@@ -37,6 +38,7 @@ public class MiniPlayerFragment extends Fragment {
     private ImageView btnNext;
     private View progressLine;
     private View rootView;
+    private View summary;
     private com.psthetech.swara.ui.widget.AudioWaveView miniAudioWaveView;
 
     @Nullable
@@ -51,6 +53,7 @@ public class MiniPlayerFragment extends Fragment {
         super.onViewCreated(view, savedInstanceState);
 
         rootView = view;
+        summary = view.findViewById(R.id.miniPlayerSummary);
         ivArtwork = view.findViewById(R.id.ivArtwork);
         tvTitle = view.findViewById(R.id.tvTitle);
         tvArtist = view.findViewById(R.id.tvArtist);
@@ -60,6 +63,16 @@ public class MiniPlayerFragment extends Fragment {
         miniAudioWaveView = view.findViewById(R.id.miniAudioWaveView);
         if (miniAudioWaveView != null) {
             miniAudioWaveView.setCompact(true);
+            view.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                var metrics = getResources().getDisplayMetrics();
+                boolean room = right - left >= 380 * metrics.density
+                        && getResources().getConfiguration().fontScale < 1.2f;
+                miniAudioWaveView.setVisibility(room ? View.VISIBLE : View.GONE);
+                miniAudioWaveView.setPlaying(room && !LiquidGlassRenderer.isReducedMotion(requireContext())
+                        && Boolean.TRUE.equals(playbackViewModel.getIsPlaying().getValue()));
+                updateProgressLine(playbackViewModel.getCurrentPositionMs().getValue(),
+                        playbackViewModel.getDurationMs().getValue());
+            });
         }
 
         // Activity-scoped ViewModel
@@ -68,13 +81,15 @@ public class MiniPlayerFragment extends Fragment {
         // Observe current song
         playbackViewModel.getCurrentSong().observe(getViewLifecycleOwner(), this::updateSong);
 
-        // Observe playing state
+        playbackViewModel.getControllerReady().observe(getViewLifecycleOwner(), ready -> updateStatus());
+        playbackViewModel.getPlaybackState().observe(getViewLifecycleOwner(), state -> updateStatus());
+        playbackViewModel.getPlayWhenReady().observe(getViewLifecycleOwner(), ready -> updateStatus());
+        playbackViewModel.getErrorMessage().observe(getViewLifecycleOwner(), error -> updateStatus());
         playbackViewModel.getIsPlaying().observe(getViewLifecycleOwner(), playing -> {
-            boolean isPlaying = Boolean.TRUE.equals(playing);
-            btnPlayPause.setImageResource(isPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
-            btnPlayPause.setContentDescription(getString(isPlaying ? R.string.pause : R.string.play));
             if (miniAudioWaveView != null) {
-                miniAudioWaveView.setPlaying(isPlaying);
+                miniAudioWaveView.setPlaying(Boolean.TRUE.equals(playing)
+                        && miniAudioWaveView.getVisibility() == View.VISIBLE
+                        && !LiquidGlassRenderer.isReducedMotion(requireContext()));
             }
         });
 
@@ -127,7 +142,7 @@ public class MiniPlayerFragment extends Fragment {
 
                     // Progress line color
                     if (progressLine != null) {
-                        progressLine.setBackgroundColor(tokens.getAccentColor());
+                        progressLine.setBackgroundColor(tokens.getReadableAccentColor());
                     }
 
                     if (miniAudioWaveView != null) {
@@ -138,48 +153,72 @@ public class MiniPlayerFragment extends Fragment {
         // Tap the mini-player → open Now Playing.
         // MiniPlayerFragment lives outside the nav graph (in mini_player_container),
         // so we must reach the NavHostFragment via the host activity's FragmentManager.
-        rootView.setOnClickListener(v -> {
+        summary.setOnClickListener(v -> {
             NavHostFragment navHostFragment = (NavHostFragment)
                     requireActivity().getSupportFragmentManager()
                             .findFragmentById(R.id.nav_host_fragment);
-            if (navHostFragment != null) {
+            if (navHostFragment != null && navHostFragment.getNavController().getCurrentDestination() != null
+                    && navHostFragment.getNavController().getCurrentDestination().getId() != R.id.nowPlayingFragment) {
                 navHostFragment.getNavController().navigate(R.id.nowPlayingFragment);
             }
         });
 
         // Attach press animation to the entire mini-player (respects reduced-motion)
-        LiquidGlassRenderer.attachPressAnimation(rootView);
+        LiquidGlassRenderer.attachPressAnimation(summary);
         if (btnPlayPause != null) LiquidGlassRenderer.attachPressAnimation(btnPlayPause);
         if (btnNext != null) LiquidGlassRenderer.attachPressAnimation(btnNext);
 
-        btnPlayPause.setOnClickListener(v -> {
-            Boolean isPlaying = playbackViewModel.getIsPlaying().getValue();
-            if (Boolean.TRUE.equals(isPlaying)) {
-                playbackViewModel.pause();
-            } else {
-                playbackViewModel.resume();
-            }
-        });
+        btnPlayPause.setOnClickListener(v -> playbackViewModel.togglePlayPause());
 
         btnNext.setOnClickListener(v -> playbackViewModel.skipToNext());
     }
 
     private void updateSong(@Nullable Song song) {
-        if (song == null) return;
-        tvTitle.setText(song.getTitle());
-        tvArtist.setText(song.getArtist());
-        ArtworkHelper.loadSongArtWithCrossfade(requireContext(), song, ivArtwork);
+        tvTitle.setText(song == null ? getString(R.string.no_song_playing) : song.getTitle());
+        if (song == null) {
+            ArtworkHelper.clear(requireContext(), ivArtwork);
+            ivArtwork.setImageResource(R.drawable.ic_artwork_fallback);
+            updateProgressLine(null, null);
+        } else {
+            ArtworkHelper.loadSongArtWithCrossfade(requireContext(), song, ivArtwork);
+        }
+        updateStatus();
+    }
+
+    private void updateStatus() {
+        Song song = playbackViewModel.getCurrentSong().getValue();
+        Integer state = playbackViewModel.getPlaybackState().getValue();
+        boolean ready = Boolean.TRUE.equals(playbackViewModel.getControllerReady().getValue());
+        boolean requested = Boolean.TRUE.equals(playbackViewModel.getPlayWhenReady().getValue());
+        String error = playbackViewModel.getErrorMessage().getValue();
+        boolean buffering = state != null && state == Player.STATE_BUFFERING;
+        boolean pause = requested && state != null && (buffering || state == Player.STATE_READY);
+        btnPlayPause.setImageResource(pause ? R.drawable.ic_pause : R.drawable.ic_play);
+        btnPlayPause.setContentDescription(getString(error != null && song != null ? R.string.player_retry
+                : pause ? R.string.pause : R.string.play));
+        btnPlayPause.setEnabled(ready && song != null);
+        btnNext.setEnabled(ready && song != null);
+        String subtitle = song == null ? "" : song.getArtist();
+        if (error != null) subtitle = getString(R.string.player_mini_error);
+        else if (buffering) subtitle = getString(R.string.player_buffering);
+        else if (!ready) subtitle = getString(R.string.player_connecting);
+        tvArtist.setText(subtitle);
+        summary.setContentDescription(song == null ? getString(R.string.now_playing)
+                : getString(R.string.player_open_now_playing, song.getTitle(), subtitle));
     }
 
     private void updateProgressLine(@Nullable Long pos, @Nullable Long duration) {
-        if (pos == null || duration == null || duration <= 0) return;
-        float fraction = Math.max(0f, Math.min(1f, (float) (long) pos / duration));
+        float fraction = pos == null || duration == null || duration <= 0 ? 0f
+                : Math.max(0f, Math.min(1f, (float) (long) pos / duration));
         if (rootView != null && progressLine != null) {
             int totalWidth = rootView.getWidth();
             if (totalWidth > 0) {
                 ViewGroup.LayoutParams lp = progressLine.getLayoutParams();
-                lp.width = (int) (totalWidth * fraction);
-                progressLine.setLayoutParams(lp);
+                int width = (int) (totalWidth * fraction);
+                if (lp.width != width) {
+                    lp.width = width;
+                    progressLine.setLayoutParams(lp);
+                }
             }
         }
     }

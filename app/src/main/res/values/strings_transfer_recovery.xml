@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lan_recovery_title">Interrupted transfer</string>
+    <plurals name="lan_recovery_message">
+        <item quantity="one">Retry %d track from this computer? If you used a custom folder, check it for a completed copy first.</item>
+        <item quantity="other">Retry %d tracks from this computer? If you used a custom folder, check it for completed copies first.</item>
+    </plurals>
+    <string name="lan_recovery_changed">Some saved selections changed on the computer. Choose tracks again from its current library.</string>
+    <string name="lan_recovery_later">Later</string>
+    <string name="lan_recovery_discard">Discard selection</string>
+    <string name="lan_recovery_still_running">Wait for the previous transfer to finish or stop.</string>
+    <string name="lan_recovery_error">Couldn’t save transfer progress. Check your destination before retrying.</string>
+</resources>

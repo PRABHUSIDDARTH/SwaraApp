@@ -18,6 +18,24 @@ public final class WrappedStats {
 
     public final Period period;
     public final long totalMs;
+    public final long openingSongId;
+    public final int openingDay;
+    public final List<Long> monthMs;
+    public final long previousYearMs;
+    public final Map<Long, TrackDetail> topTrackDetails;
+    public final List<Long> topArtistMs;
+
+    public static final class TrackDetail {
+        public final long playedMs;
+        public final long plays;
+        public final int firstDayInPeriod;
+
+        TrackDetail(long playedMs, long plays, int firstDayInPeriod) {
+            this.playedMs = playedMs;
+            this.plays = plays;
+            this.firstDayInPeriod = firstDayInPeriod;
+        }
+    }
     public final List<Long> topSongIds;
     public final List<String> topArtistKeys;
     public final long topAlbumId;
@@ -33,6 +51,8 @@ public final class WrappedStats {
     /** Repeat count of {@link #mostRepeatedSongId} (0 when none). */
     public final int mostRepeatedCount;
     public final long mostSkippedSongId;
+    public final long mostSkippedCount;
+    public final long mostSkippedStarts;
     public final int newSongs;
     public final long rediscoveredSongId;
     public final int distinctSongs;
@@ -47,6 +67,12 @@ public final class WrappedStats {
     WrappedStats(Builder b) {
         period = b.period;
         totalMs = b.totalMs;
+        openingSongId = b.openingSongId;
+        openingDay = b.openingDay;
+        monthMs = Collections.unmodifiableList(new ArrayList<>(b.monthMs));
+        previousYearMs = b.previousYearMs;
+        topTrackDetails = Collections.unmodifiableMap(new LinkedHashMap<>(b.topTrackDetails));
+        topArtistMs = Collections.unmodifiableList(new ArrayList<>(b.topArtistMs));
         topSongIds = Collections.unmodifiableList(new ArrayList<>(b.topSongIds));
         topArtistKeys = Collections.unmodifiableList(new ArrayList<>(b.topArtistKeys));
         topArtistNames = Collections.unmodifiableList(new ArrayList<>(b.topArtistNames));
@@ -64,6 +90,8 @@ public final class WrappedStats {
         mostRepeatedSongId = b.mostRepeatedSongId;
         mostRepeatedCount = b.mostRepeatedCount;
         mostSkippedSongId = b.mostSkippedSongId;
+        mostSkippedCount = b.mostSkippedCount;
+        mostSkippedStarts = b.mostSkippedStarts;
         newSongs = b.newSongs;
         rediscoveredSongId = b.rediscoveredSongId;
         distinctSongs = b.distinctSongs;
@@ -76,6 +104,12 @@ public final class WrappedStats {
     static final class Builder {
         Period period;
         long totalMs;
+        long openingSongId = -1;
+        int openingDay;
+        List<Long> monthMs = new ArrayList<>();
+        long previousYearMs;
+        Map<Long, TrackDetail> topTrackDetails = new LinkedHashMap<>();
+        List<Long> topArtistMs = new ArrayList<>();
         List<Long> topSongIds = new ArrayList<>();
         List<String> topArtistKeys = new ArrayList<>();
         List<String> topArtistNames = new ArrayList<>();
@@ -91,6 +125,8 @@ public final class WrappedStats {
         long mostRepeatedSongId = -1;
         int mostRepeatedCount;
         long mostSkippedSongId = -1;
+        long mostSkippedCount = -1;
+        long mostSkippedStarts = -1;
         int newSongs;
         long rediscoveredSongId = -1;
         int distinctSongs;
@@ -106,9 +142,20 @@ public final class WrappedStats {
     public String toJson() {
         try {
             JSONObject o = new JSONObject();
-            o.put("v", 1);
+            o.put("v", 2);
             o.put("kind", period.kind.name()).put("start", period.start).put("end", period.end);
             o.put("totalMs", totalMs);
+            o.put("openingSongId", openingSongId).put("openingDay", openingDay);
+            o.put("monthMs", new JSONArray(monthMs)).put("previousYearMs", previousYearMs);
+            o.put("topArtistMs", new JSONArray(topArtistMs));
+            JSONArray trackDetails = new JSONArray();
+            for (Map.Entry<Long, TrackDetail> entry : topTrackDetails.entrySet()) {
+                TrackDetail detail = entry.getValue();
+                trackDetails.put(new JSONObject().put("id", entry.getKey())
+                        .put("ms", detail.playedMs).put("plays", detail.plays)
+                        .put("firstDay", detail.firstDayInPeriod));
+            }
+            o.put("trackDetails", trackDetails);
             JSONArray ts = new JSONArray();
             for (Long id : topSongIds) ts.put(id);
             o.put("topSongIds", ts);
@@ -127,6 +174,7 @@ public final class WrappedStats {
             o.put("peakHour", peakHour).put("busiestWeekday", busiestWeekday);
             o.put("longestStreakDays", longestStreakDays).put("listeningDays", listeningDays);
             o.put("mostRepeatedCount", mostRepeatedCount);
+            o.put("mostSkippedCount", mostSkippedCount).put("mostSkippedStarts", mostSkippedStarts);
             o.put("mostRepeatedSongId", mostRepeatedSongId).put("mostSkippedSongId", mostSkippedSongId);
             o.put("newSongs", newSongs).put("rediscoveredSongId", rediscoveredSongId);
             o.put("distinctSongs", distinctSongs).put("topSongMs", topSongMs);
@@ -155,6 +203,19 @@ public final class WrappedStats {
             Builder b = new Builder();
             b.period = new Period(Period.Kind.valueOf(o.getString("kind")), o.getInt("start"), o.getInt("end"));
             b.totalMs = o.getLong("totalMs");
+            b.openingSongId = o.optLong("openingSongId", -1);
+            b.openingDay = o.optInt("openingDay");
+            b.previousYearMs = o.optLong("previousYearMs");
+            JSONArray months = o.optJSONArray("monthMs");
+            if (months != null) for (int i = 0; i < months.length(); i++) b.monthMs.add(months.getLong(i));
+            JSONArray artistTimes = o.optJSONArray("topArtistMs");
+            if (artistTimes != null) for (int i = 0; i < artistTimes.length(); i++) b.topArtistMs.add(artistTimes.getLong(i));
+            JSONArray details = o.optJSONArray("trackDetails");
+            if (details != null) for (int i = 0; i < details.length(); i++) {
+                JSONObject detail = details.getJSONObject(i);
+                b.topTrackDetails.put(detail.getLong("id"), new TrackDetail(detail.getLong("ms"),
+                        detail.getLong("plays"), detail.getInt("firstDay")));
+            }
             JSONArray ts = o.getJSONArray("topSongIds");
             for (int i = 0; i < ts.length(); i++) b.topSongIds.add(ts.getLong(i));
             JSONArray ta = o.getJSONArray("topArtistKeys");
@@ -176,6 +237,8 @@ public final class WrappedStats {
             b.mostRepeatedSongId = o.getLong("mostRepeatedSongId");
             b.mostRepeatedCount = o.optInt("mostRepeatedCount", 0);
             b.mostSkippedSongId = o.getLong("mostSkippedSongId");
+            b.mostSkippedCount = o.optLong("mostSkippedCount", -1);
+            b.mostSkippedStarts = o.optLong("mostSkippedStarts", -1);
             b.newSongs = o.getInt("newSongs");
             b.rediscoveredSongId = o.getLong("rediscoveredSongId");
             b.distinctSongs = o.getInt("distinctSongs");

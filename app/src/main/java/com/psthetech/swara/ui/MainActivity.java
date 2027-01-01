@@ -35,6 +35,7 @@ import com.psthetech.swara.util.PermissionHelper;
  */
 import android.net.Uri;
 import android.widget.Toast;
+import android.widget.TextView;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -52,15 +53,22 @@ import com.psthetech.swara.ui.viewmodel.PlaylistViewModel;
 public class MainActivity extends AppCompatActivity
         implements com.psthetech.swara.ui.voice.VoiceUiCoordinator.Host {
 
+    private static final String REQUESTED_MUSIC_ACCESS = "requested_music_access";
+
     private NavController navController;
     private PlaybackViewModel playbackViewModel;
     private NavigationBarView bottomNav;
     private View miniPlayerContainer;
+    private View musicAccess;
+    private TextView musicAccessAction;
 
     @Nullable private Song pendingArtworkSong;
     private ActivityResultLauncher<String> artworkPickerLauncher;
 
     @Nullable private Song pendingDeletionSong;
+    private int deletedInRun;
+    private final java.util.ArrayDeque<Song> queuedDeletions = new java.util.ArrayDeque<>();
+    private final java.util.List<Song> pendingBatchDeletion = new java.util.ArrayList<>();
     private ActivityResultLauncher<IntentSenderRequest> deleteRequestLauncher;
     private SongDeletionManager songDeletionManager;
     private boolean hadAudioPermission;
@@ -83,13 +91,35 @@ public class MainActivity extends AppCompatActivity
         deleteRequestLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartIntentSenderForResult(),
                 result -> {
-                    if (result.getResultCode() == RESULT_OK && pendingDeletionSong != null) {
-                        songDeletionManager.onSystemDeleteConfirmed(pendingDeletionSong);
-                        onSongDeletedSuccessfully(pendingDeletionSong);
-                    } else if (pendingDeletionSong != null) {
-                        Toast.makeText(this, R.string.song_delete_failed, Toast.LENGTH_SHORT).show();
+                    boolean approved = result.getResultCode() == RESULT_OK;
+                    if (!pendingBatchDeletion.isEmpty()) {
+                        if (approved) {
+                            for (Song song : pendingBatchDeletion) {
+                                songDeletionManager.onSystemDeleteConfirmed(song);
+                                forgetDeletedSong(song);
+                            }
+                            announceDeletions(pendingBatchDeletion.size());
+                        }
+                        pendingBatchDeletion.clear();
+                        return;
                     }
+                    Song song = pendingDeletionSong;
                     pendingDeletionSong = null;
+                    if (song == null) return;
+                    if (!approved) {
+                        queuedDeletions.clear();
+                        if (deletedInRun > 0) announceDeletions(deletedInRun);
+                        Toast.makeText(this, R.string.song_delete_failed, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (android.os.Build.VERSION.SDK_INT == android.os.Build.VERSION_CODES.Q) {
+                        // Android 10 only grants access here; the delete has to be repeated.
+                        performDeleteSong(song);
+                    } else {
+                        songDeletionManager.onSystemDeleteConfirmed(song);
+                        onSongDeletedSuccessfully(song);
+                        deleteNextQueued();
+                    }
                 }
         );
 
@@ -138,19 +168,32 @@ public class MainActivity extends AppCompatActivity
             // Include the display cutout so a notch in landscape never clips the rail or content.
             Insets systemBars = insets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            // Keep the floating controls above both gesture and three-button navigation.
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
-            return insets.inset(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
+            int bottom = Math.max(systemBars.bottom, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom);
+            v.setPadding(systemBars.left, systemBars.top, systemBars.right, bottom);
+            boolean keyboard = insets.isVisible(WindowInsetsCompat.Type.ime());
+            if (keyboard != keyboardVisible) {
+                keyboardVisible = keyboard;
+                updateChrome();
+            }
+            return insets.inset(systemBars.left, systemBars.top, systemBars.right, bottom);
         });
 
         bottomNav = findViewById(R.id.bottom_nav);
         miniPlayerContainer = findViewById(R.id.mini_player_container);
+        musicAccess = findViewById(R.id.music_access_banner);
+        musicAccessAction = findViewById(R.id.music_access_action);
+        musicAccessAction.setOnClickListener(v -> requestMusicAccess());
+        hadAudioPermission = PermissionHelper.hasAudioPermission(this);
 
         com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance()
                 .getDesignTokens().observe(this, tokens -> {
                     if (tokens == null) return;
                     View mainRoot = findViewById(R.id.main);
                     if (mainRoot != null) mainRoot.setBackground(tokens.createAmbientDrawable());
+                    androidx.core.view.WindowInsetsControllerCompat bars =
+                            androidx.core.view.WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+                    bars.setAppearanceLightStatusBars(!tokens.isNightMode());
+                    bars.setAppearanceLightNavigationBars(!tokens.isNightMode());
                     com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance()
                             .applyToBottomNav(bottomNav, tokens);
                 });
@@ -177,13 +220,8 @@ public class MainActivity extends AppCompatActivity
         navController.addOnDestinationChangedListener((controller, destination, args) -> {
             onNowPlaying = destination.getId() == R.id.nowPlayingFragment;
             updateChrome();
+            updateMusicAccess();
         });
-
-        // Request audio permission if needed
-        hadAudioPermission = PermissionHelper.hasAudioPermission(this);
-        if (!hadAudioPermission) {
-            PermissionHelper.requestAudioPermission(this);
-        }
 
         checkIntentForNowPlaying(getIntent());
     }
@@ -249,16 +287,52 @@ public class MainActivity extends AppCompatActivity
                 .show();
     }
 
+    public void promptDeleteSongs(java.util.List<Song> songs) {
+        java.util.LinkedHashMap<Long, Song> unique = new java.util.LinkedHashMap<>();
+        for (Song song : songs) unique.put(song.getId(), song);
+        java.util.List<Song> targets = new java.util.ArrayList<>(unique.values());
+        if (targets.isEmpty()) return;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.confirm_delete_songs_title)
+                .setMessage(getResources().getQuantityString(
+                        R.plurals.confirm_delete_songs_message, targets.size(), targets.size()))
+                .setPositiveButton(R.string.delete, (dialog, which) -> {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                        try {
+                            pendingBatchDeletion.clear();
+                            pendingBatchDeletion.addAll(targets);
+                            deleteRequestLauncher.launch(songDeletionManager.batchDeleteRequest(targets));
+                        } catch (RuntimeException failure) {
+                            pendingBatchDeletion.clear();
+                            Toast.makeText(this, R.string.song_delete_failed, Toast.LENGTH_SHORT).show();
+                        }
+                    } else {
+                        queuedDeletions.addAll(targets);
+                        deleteNextQueued();
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void deleteNextQueued() {
+        Song next = queuedDeletions.poll();
+        if (next != null) performDeleteSong(next);
+        else if (deletedInRun > 0) announceDeletions(deletedInRun); // the last file failed
+    }
+
     private void performDeleteSong(Song song) {
         songDeletionManager.deleteSong(song, new SongDeletionManager.DeletionCallback() {
             @Override
             public void onDeletionSuccess(Song song) {
                 onSongDeletedSuccessfully(song);
+                deleteNextQueued();
             }
 
             @Override
             public void onDeletionFailed(Song song, String reason) {
                 Toast.makeText(MainActivity.this, getString(R.string.song_delete_failed) + (reason != null ? ": " + reason : ""), Toast.LENGTH_SHORT).show();
+                deleteNextQueued();
             }
 
             @Override
@@ -270,10 +344,23 @@ public class MainActivity extends AppCompatActivity
     }
 
     private void onSongDeletedSuccessfully(Song song) {
-        Toast.makeText(this, R.string.song_deleted, Toast.LENGTH_SHORT).show();
+        forgetDeletedSong(song);
+        deletedInRun++;
+        // A multi-delete on older Android reports once, after its last file.
+        if (queuedDeletions.isEmpty()) announceDeletions(deletedInRun);
+    }
+
+    private void forgetDeletedSong(Song song) {
         if (playbackViewModel != null) {
             playbackViewModel.handleSongDeleted(song.getId());
         }
+    }
+
+    private void announceDeletions(int count) {
+        deletedInRun = 0;
+        Toast.makeText(this, count == 1 ? getString(R.string.song_deleted)
+                : getResources().getQuantityString(R.plurals.deleted_songs, count, count),
+                Toast.LENGTH_SHORT).show();
         LibraryViewModel libraryVm = new ViewModelProvider(this).get(LibraryViewModel.class);
         libraryVm.loadSongs();
     }
@@ -359,6 +446,7 @@ public class MainActivity extends AppCompatActivity
 
     private boolean hasSong = false;
     private boolean onNowPlaying = false;
+    private boolean keyboardVisible;
 
     private boolean isLandscape() {
         return getResources().getConfiguration().orientation
@@ -367,17 +455,12 @@ public class MainActivity extends AppCompatActivity
 
     /** Single place that decides whether the nav and the mini player are visible. */
     private void updateChrome() {
-        boolean hideForNowPlaying = onNowPlaying && isLandscape();
-        if (bottomNav != null && isLandscape()) {
-            bottomNav.setVisibility(hideForNowPlaying ? View.GONE : View.VISIBLE);
-        }
-        if (hasSong && !hideForNowPlaying) {
-            showMiniPlayer();
-        } else if (hideForNowPlaying) {
-            miniPlayerContainer.animate().cancel();
+        if (bottomNav == null || miniPlayerContainer == null) return;
+        boolean hidden = keyboardVisible || (onNowPlaying && isLandscape());
+        bottomNav.setVisibility(hidden ? View.GONE : View.VISIBLE);
+        if (hasSong && !hidden) showMiniPlayer();
+        else {
             miniPlayerContainer.setVisibility(View.GONE);
-        } else {
-            hideMiniPlayer();
         }
     }
 
@@ -390,21 +473,6 @@ public class MainActivity extends AppCompatActivity
             ft.commit();
         }
         miniPlayerContainer.setVisibility(View.VISIBLE);
-        miniPlayerContainer.animate()
-                .translationY(0)
-                .alpha(1f)
-                .setDuration(250)
-                .start();
-    }
-
-    private void hideMiniPlayer() {
-        if (miniPlayerContainer.getVisibility() == View.GONE) return;
-        miniPlayerContainer.animate()
-                .translationY(miniPlayerContainer.getHeight())
-                .alpha(0f)
-                .setDuration(200)
-                .withEndAction(() -> miniPlayerContainer.setVisibility(View.GONE))
-                .start();
     }
 
     @Override
@@ -413,19 +481,21 @@ public class MainActivity extends AppCompatActivity
         if (requestCode != PermissionHelper.REQUEST_CODE_AUDIO) return;
         boolean granted = grantResults.length > 0
                 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        hadAudioPermission = granted;
         if (granted) {
-            hadAudioPermission = true;
             // The first library query ran before the grant and came back empty.
             new ViewModelProvider(this).get(LibraryViewModel.class).refreshAll();
             com.psthetech.swara.vibe.android.MoodAnalysisWorker.enqueueNow(this);
-        } else {
-            showPermissionDeniedDialog();
         }
+        updateMusicAccess();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            com.psthetech.swara.voice.wake.WakeWordService.startIfEnabled(this);
+        }
         // Permission may have been granted (or revoked) from system Settings while away.
         boolean has = PermissionHelper.hasAudioPermission(this);
         if (has && !hadAudioPermission) {
@@ -433,6 +503,7 @@ public class MainActivity extends AppCompatActivity
             com.psthetech.swara.vibe.android.MoodAnalysisWorker.enqueueNow(this);
         }
         hadAudioPermission = has;
+        updateMusicAccess();
     }
 
     @Override
@@ -456,24 +527,28 @@ public class MainActivity extends AppCompatActivity
         return voiceCoordinator;
     }
 
-    private void showPermissionDeniedDialog() {
-        boolean canAskAgain = PermissionHelper.shouldShowRationale(this);
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.permission_title)
-                .setMessage(canAskAgain ? R.string.permission_rationale : R.string.permission_denied_subtitle)
-                .setNegativeButton(R.string.cancel, null);
-        if (canAskAgain) {
-            builder.setPositiveButton(R.string.grant_permission,
-                    (d, w) -> PermissionHelper.requestAudioPermission(this));
+    private void updateMusicAccess() {
+        if (musicAccess == null || navController == null || navController.getCurrentDestination() == null) return;
+        int page = navController.getCurrentDestination().getId();
+        boolean libraryPage = page == R.id.homeFragment || page == R.id.libraryFragment
+                || page == R.id.searchFragment || page == R.id.favoritesFragment;
+        musicAccess.setVisibility(libraryPage && !hadAudioPermission ? View.VISIBLE : View.GONE);
+        musicAccessAction.setText(needsMusicAccessSettings() ? R.string.open_settings : R.string.music_access_allow);
+    }
+
+    private boolean needsMusicAccessSettings() {
+        return getPreferences(MODE_PRIVATE).getBoolean(REQUESTED_MUSIC_ACCESS, false)
+                && !PermissionHelper.shouldShowRationale(this);
+    }
+
+    private void requestMusicAccess() {
+        if (needsMusicAccessSettings()) {
+            startActivity(new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", getPackageName(), null)));
         } else {
-            builder.setPositiveButton(R.string.open_settings, (d, w) -> {
-                android.content.Intent intent = new android.content.Intent(
-                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.fromParts("package", getPackageName(), null));
-                startActivity(intent);
-            });
+            getPreferences(MODE_PRIVATE).edit().putBoolean(REQUESTED_MUSIC_ACCESS, true).apply();
+            PermissionHelper.requestAudioPermission(this);
         }
-        builder.show();
     }
 
     @Override

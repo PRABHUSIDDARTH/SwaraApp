@@ -4,12 +4,14 @@ import android.app.Dialog;
 import android.content.DialogInterface;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityManager;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -90,6 +92,7 @@ public class VoiceSheetFragment extends BottomSheetDialogFragment {
         tvReply = view.findViewById(R.id.tvVoiceReply);
         chipContainer = view.findViewById(R.id.chipContainer);
         btnAction = view.findViewById(R.id.btnVoiceAction);
+        view.findViewById(R.id.btnVoiceClose).setOnClickListener(button -> dismissSafely());
         tvDebug = view.findViewById(R.id.tvVoiceDebug);
         levelFill.setPivotX(0f);
         LiquidGlassRenderer.attachPressAnimation(btnAction);
@@ -124,6 +127,7 @@ public class VoiceSheetFragment extends BottomSheetDialogFragment {
                 Color.red(accent), Color.green(accent), Color.blue(accent)));
         ivMic.setBackground(micBg);
         ivMic.setColorFilter(accent);
+        ((ImageView) root.findViewById(R.id.btnVoiceClose)).setColorFilter(t.getTextPrimaryColor());
 
         float density = getResources().getDisplayMetrics().density;
         GradientDrawable track = new GradientDrawable();
@@ -189,7 +193,7 @@ public class VoiceSheetFragment extends BottomSheetDialogFragment {
                 if (out != null && !out.choices.isEmpty()) {
                     renderChoices(out, coordinator);
                 } else {
-                    handler.postDelayed(autoDismiss, AUTO_DISMISS_MS);
+                    scheduleAutoDismiss();
                 }
                 break;
             }
@@ -213,11 +217,22 @@ public class VoiceSheetFragment extends BottomSheetDialogFragment {
                 break;
             case MESSAGE:
                 tvTitle.setText(m.message != null ? m.message : "");
-                handler.postDelayed(autoDismiss, AUTO_DISMISS_MS);
+                scheduleAutoDismiss();
                 break;
             default:
                 break;
         }
+    }
+
+    private void scheduleAutoDismiss() {
+        AccessibilityManager accessibility = requireContext().getSystemService(AccessibilityManager.class);
+        if (accessibility != null && accessibility.isTouchExplorationEnabled()) return;
+        long timeout = AUTO_DISMISS_MS;
+        if (accessibility != null && Build.VERSION.SDK_INT >= 29) {
+            timeout = accessibility.getRecommendedTimeoutMillis((int) AUTO_DISMISS_MS,
+                    AccessibilityManager.FLAG_CONTENT_TEXT | AccessibilityManager.FLAG_CONTENT_CONTROLS);
+        }
+        handler.postDelayed(autoDismiss, timeout);
     }
 
     private void renderChoices(@NonNull VoiceOutcome out, @Nullable VoiceUiCoordinator coordinator) {
@@ -255,7 +270,7 @@ public class VoiceSheetFragment extends BottomSheetDialogFragment {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = Math.round(8 * density);
         chip.setLayoutParams(lp);
-        chip.setMinHeight(Math.round(44 * density));
+        chip.setMinHeight(Math.round(48 * density));
         chip.setGravity(android.view.Gravity.CENTER_VERTICAL);
         int ph = Math.round(16 * density);
         int pv = Math.round(10 * density);

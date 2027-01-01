@@ -13,8 +13,9 @@ final class PhonePanel extends JPanel {
     private final JLabel title = DesktopTheme.label("", 13, Font.BOLD, DesktopTheme.TEXT);
     private final JLabel detail = DesktopTheme.label("", 11, Font.PLAIN, DesktopTheme.MUTED);
     private final JButton toggle = new JButton("▶");
-    private final Timer poll = new Timer(1000, event -> send(LanLibrary.STATUS));
+    private boolean playing;
     private boolean busy;
+    private int missed;
 
     PhonePanel(Supplier<LanLibrary.Peer> peer) {
         super(new GridLayout(0, 1, 0, 3));
@@ -42,11 +43,14 @@ final class PhonePanel extends JPanel {
     void start() {
         setVisible(true);
         title.setText("Connecting…");
-        poll.start();
         send(LanLibrary.STATUS);
     }
 
-    void stop() { poll.stop(); }
+    void refresh() { send(LanLibrary.STATUS); }
+
+    boolean phonePlaying() { return playing; }
+
+    void rest() { detail.setText("Paused to save phone battery."); }
 
     private void send(int action) {
         LanLibrary.Peer target = peer.get();
@@ -62,17 +66,25 @@ final class PhonePanel extends JPanel {
                 busy = false;
                 try {
                     JSONObject state = get();
+                    missed = 0;
                     String name = state.optString("title");
                     title.setText(name.isBlank() ? "Nothing playing" : name);
                     long seconds = state.optLong("positionMs") / 1000;
                     detail.setText(String.format(java.util.Locale.ROOT, "%d:%02d  %s", seconds / 60, seconds % 60,
                             state.optString("artist")));
-                    toggle.setText(state.optBoolean("playing") ? "Ⅱ" : "▶");
+                    playing = state.optBoolean("playing");
+                    toggle.setText(playing ? "Ⅱ" : "▶");
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 } catch (java.util.concurrent.ExecutionException e) {
-                    title.setText("Phone not reachable");
-                    detail.setText("Keep sharing on, and update the phone app.");
+                    if (missed >= 2) playing = false;
+                    // One late reply is normal on Wi-Fi; keep the last song until it keeps failing.
+                    if (++missed < 3) {
+                        detail.setText("Reconnecting…");
+                    } else {
+                        title.setText("Phone not reachable");
+                        detail.setText("Keep sharing on, and update the phone app.");
+                    }
                 }
             }
         }.execute();

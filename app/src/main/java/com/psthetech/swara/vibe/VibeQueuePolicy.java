@@ -47,6 +47,25 @@ public final class VibeQueuePolicy {
         return Math.max(0, itemCount - 1 - currentIndex);
     }
 
+    /**
+     * What Autoplay adds outside Vibe Mode: the songs after {@code afterId} in {@code library}'s
+     * order, round to the start again. Mood plays no part. Songs in {@code queued} are passed over
+     * unless nothing else is left.
+     */
+    @NonNull
+    public static List<Long> nextInLibrary(@NonNull List<Long> library, long afterId,
+                                           @NonNull Set<Long> queued, int count) {
+        List<Long> fresh = new ArrayList<>(), again = new ArrayList<>();
+        int from = library.indexOf(afterId); // -1 starts at the first song
+        for (int i = 1; i <= library.size() && fresh.size() < count; i++) {
+            Long id = library.get((from + i) % library.size());
+            if (!queued.contains(id)) fresh.add(id);
+            else if (id != afterId) again.add(id);
+        }
+        List<Long> next = fresh.isEmpty() ? again : fresh;
+        return new ArrayList<>(next.subList(0, Math.min(count, next.size())));
+    }
+
     /** True when a refill must analyze songs synchronously before picking. */
     public static boolean analyzeOnDemand(int analyzedEligibleCount) {
         return analyzedEligibleCount < MIN_ANALYZED_ELIGIBLE;

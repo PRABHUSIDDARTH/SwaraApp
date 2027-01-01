@@ -5,6 +5,7 @@ import androidx.room.Dao;
 import androidx.room.Insert;
 import androidx.room.OnConflictStrategy;
 import androidx.room.Query;
+import androidx.room.Transaction;
 import androidx.room.Update;
 
 import com.psthetech.swara.data.db.entity.Playlist;
@@ -38,6 +39,9 @@ public interface PlaylistDao {
     @Query("UPDATE playlists SET name = :name, modifiedAt = :modifiedAt WHERE id = :playlistId")
     void renamePlaylist(long playlistId, String name, long modifiedAt);
 
+    @Query("UPDATE playlists SET modifiedAt = :modifiedAt WHERE id = :playlistId")
+    void updateModifiedAt(long playlistId, long modifiedAt);
+
     /** LiveData for reactive playlist list */
     @Query("SELECT * FROM playlists ORDER BY modifiedAt DESC")
     LiveData<List<Playlist>> getAllPlaylistsLive();
@@ -58,30 +62,72 @@ public interface PlaylistDao {
 
     // ===== PlaylistSong operations =====
 
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    void addSongToPlaylist(PlaylistSong song);
+    @Transaction
+    default void addSongToPlaylist(PlaylistSong song) {
+        if (!isSongInPlaylist(song.playlistId, song.songId)) {
+            insertOccurrences(java.util.Collections.singletonList(song));
+        }
+    }
 
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    void addSongsToPlaylist(List<PlaylistSong> songs);
+    @Insert
+    void insertOccurrences(List<PlaylistSong> songs);
 
-    @Query("SELECT songId FROM playlist_songs WHERE playlistId = :playlistId AND songId IN (:songIds)")
-    List<Long> getExistingSongIds(long playlistId, List<Long> songIds);
+    @Query("SELECT DISTINCT songId FROM playlist_songs WHERE playlistId = :playlistId")
+    List<Long> getExistingSongIds(long playlistId);
 
-    @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId AND songId = :songId")
-    void removeSongFromPlaylist(long playlistId, long songId);
+    @Query("SELECT COALESCE(MAX(position) + 1, 0) FROM playlist_songs WHERE playlistId = :playlistId")
+    int getNextSongPosition(long playlistId);
+
+    @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId AND occurrenceId = :occurrenceId")
+    int removeOccurrence(long playlistId, long occurrenceId);
+
+    /** Legacy peers address a song by recording ID, so remove its first occurrence. */
+    @Query("DELETE FROM playlist_songs WHERE occurrenceId = (SELECT occurrenceId FROM playlist_songs "
+            + "WHERE playlistId = :playlistId AND songId = :songId ORDER BY position, occurrenceId LIMIT 1)")
+    int removeFirstSongOccurrence(long playlistId, long songId);
 
     @Query("DELETE FROM playlist_songs WHERE songId = :songId")
     void deleteSongFromAllPlaylists(long songId);
 
     /** All songs in playlist ordered by position */
-    @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC")
+    @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC, occurrenceId ASC")
     LiveData<List<PlaylistSong>> getPlaylistSongsLive(long playlistId);
 
-    @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC")
+    @Query("SELECT * FROM playlist_songs WHERE playlistId = :playlistId ORDER BY position ASC, occurrenceId ASC")
     List<PlaylistSong> getPlaylistSongs(long playlistId);
 
-    @Query("UPDATE playlist_songs SET position = :position WHERE playlistId = :playlistId AND songId = :songId")
-    void updateSongPosition(long playlistId, long songId, int position);
+    class OccurrencePosition {
+        public long occurrenceId;
+        public int position;
+    }
+
+    @Query("SELECT occurrenceId, position FROM playlist_songs WHERE playlistId = :playlistId "
+            + "ORDER BY position ASC, occurrenceId ASC")
+    List<OccurrencePosition> getOccurrencePositions(long playlistId);
+
+    @Query("UPDATE playlist_songs SET position = :position WHERE occurrenceId = :occurrenceId")
+    void updateOccurrencePosition(long occurrenceId, int position);
+
+    /** Move the selected occurrence to the position occupied by the target. */
+    @Transaction
+    default void moveOccurrence(long playlistId, long occurrenceId, long targetOccurrenceId) {
+        if (occurrenceId == targetOccurrenceId) return;
+        List<OccurrencePosition> positions = getOccurrencePositions(playlistId);
+        int from = -1;
+        int to = -1;
+        for (int i = 0; i < positions.size(); i++) {
+            long id = positions.get(i).occurrenceId;
+            if (id == occurrenceId) from = i;
+            if (id == targetOccurrenceId) to = i;
+        }
+        if (from == -1 || to == -1) return;
+
+        positions.add(to, positions.remove(from));
+        for (int i = 0; i < positions.size(); i++) {
+            OccurrencePosition row = positions.get(i);
+            if (row.position != i) updateOccurrencePosition(row.occurrenceId, i);
+        }
+    }
 
     @Query("SELECT COUNT(*) FROM playlist_songs WHERE playlistId = :playlistId")
     int getSongCount(long playlistId);

@@ -23,8 +23,6 @@ import androidx.lifecycle.MutableLiveData;
 
 import com.psthetech.swara.BuildConfig;
 import com.psthetech.swara.R;
-import com.psthetech.swara.data.repository.MusicRepository;
-import com.psthetech.swara.domain.model.Song;
 import com.psthetech.swara.ui.viewmodel.PlaybackViewModel;
 import com.psthetech.swara.voice.VoiceModels;
 import com.psthetech.swara.voice.VoicePermissionPolicy;
@@ -44,7 +42,6 @@ import com.psthetech.swara.voice.session.VoiceState;
 import com.psthetech.swara.voice.stt.SpeechToText;
 import com.psthetech.swara.voice.tts.SystemTtsVoice;
 
-import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
@@ -97,7 +94,8 @@ public final class VoiceUiCoordinator implements VoiceSessionController.Listener
     }
 
     private static final String TAG = "SwaraVoice";
-    private static final String[] SPEECH_LANGUAGES = {"", "en-IN", "hi-IN", "ta-IN", "te-IN", "kn-IN", "ml-IN"};
+    private static final String[] SPEECH_LANGUAGES = {"", "en-IN", "hi-IN", "ta-IN", "te-IN", "kn-IN", "ml-IN",
+            "bn-IN", "mr-IN", "gu-IN", "pa-IN"}; // same order as R.array.voice_languages
     private static final String KEY_ASKED_MIC = "asked_mic_permission";
 
     private final AppCompatActivity activity;
@@ -119,15 +117,11 @@ public final class VoiceUiCoordinator implements VoiceSessionController.Listener
     private final MutableLiveData<Boolean> micVisible = new MutableLiveData<>(true);
 
     @Nullable private VoiceSessionController controller;
+    /** Set while the sheet belongs to a hands-free "Hey Swara" turn, not to the mic button. */
+    @Nullable private com.psthetech.swara.voice.wake.WakeWordService.Status wake;
     private boolean pendingStart;      // a tap is waiting for models to load
     private boolean typedChoicesPending; // debug typed entry: choices are handled here, not by the controller
     private boolean destroyed;
-
-    // LibraryIndex cache, keyed by the repository's library version. Guarded by indexLock.
-    private final Object indexLock = new Object();
-    @Nullable private LibraryIndex index;
-    private int indexVersion = -1;
-    private long indexAliasVersion = -1;
 
     /**
      * @param permissionLauncher RequestPermission launcher registered by the activity before onStart;
@@ -146,6 +140,19 @@ public final class VoiceUiCoordinator implements VoiceSessionController.Listener
         if (BuildConfig.DEBUG) com.psthetech.swara.voice.debug.VoiceDiag.init(activity.getCacheDir());
         this.voice = new SystemTtsVoice(activity);
         this.executor = new VoiceCommandExecutor(new ViewModelVoicePlayback(playback), new Random());
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            com.psthetech.swara.voice.wake.WakeWordService.status().observe(activity, this::onWakeStatus);
+        }
+    }
+
+    @androidx.annotation.RequiresApi(33)
+    private void onWakeStatus(com.psthetech.swara.voice.wake.WakeWordService.Status status) {
+        boolean ownSession = pendingStart || (controller != null && controller.state() != VoiceState.IDLE);
+        if (destroyed || ownSession || (wake == null && status.state == VoiceState.IDLE)) return;
+        boolean opens = wake == null || wake.state != status.state;
+        wake = status.state == VoiceState.IDLE ? null : status;
+        onState(status.state, status.outcome, status.level);
+        if (wake != null && opens) showSheet();
     }
 
     // --- public API ---
@@ -159,7 +166,7 @@ public final class VoiceUiCoordinator implements VoiceSessionController.Listener
     public void chooseSpeechLanguage() {
         String language = prefs.getString(VoiceModels.SPEECH_LANGUAGE, "");
         int selected = java.util.Arrays.asList(SPEECH_LANGUAGES).indexOf(language);
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(activity)
+        com.psthetech.swara.ui.theme.MorphismThemeManager.createDialogBuilder(activity)
                 .setTitle(R.string.voice_language)
                 .setSingleChoiceItems(R.array.voice_languages, selected, (dialog, index) -> {
                     String chosen = SPEECH_LANGUAGES[index];
@@ -260,6 +267,10 @@ public final class VoiceUiCoordinator implements VoiceSessionController.Listener
             publish(new SheetModel(SheetModel.Mode.REPLY, 0f, out, null, null));
             return;
         }
+        if (android.os.Build.VERSION.SDK_INT >= 33 && wake != null) {
+            wake.choose.accept(c);
+            return;
+        }
         if (controller != null) controller.onChoice(c);
     }
 
@@ -274,6 +285,12 @@ public final class VoiceUiCoordinator implements VoiceSessionController.Listener
         VoiceSessionController c = controller;
         SheetModel m = sheet.getValue();
         boolean choicesOpen = m != null && m.hasChoices();
+        if (android.os.Build.VERSION.SDK_INT >= 33 && wake != null) {
+            Runnable cancel = wake.cancel;
+            boolean unfinished = wake.state != VoiceState.REPLY || choicesOpen;
+            wake = null;
+            if (unfinished) cancel.run();
+        }
         if (c != null) {
             VoiceState st = c.state();
             if (st == VoiceState.LISTENING || st == VoiceState.THINKING
@@ -440,6 +457,11 @@ public final class VoiceUiCoordinator implements VoiceSessionController.Listener
     private void startSession() {
         VoiceSessionController c = ensureController();
         typedChoicesPending = false;
+        if (android.os.Build.VERSION.SDK_INT >= 33 && wake != null) {
+            Runnable cancel = wake.cancel;
+            wake = null;
+            cancel.run();
+        }
         if (!mic.start(micListener)) {
             showMessage(VoiceReplies.micBusy());
             return;
@@ -479,7 +501,11 @@ public final class VoiceUiCoordinator implements VoiceSessionController.Listener
             @Override public String transcribe(float[] audio) throws Exception {
                 SpeechToText loaded = models.stt();
                 if (loaded == null) throw new IllegalStateException("Speech model unavailable");
-                return loaded.transcribe(audio);
+                String heard = loaded.transcribe(audio);
+                LibraryIndex known = libraryIndex();
+                if (known == null || VoiceCommandExecutor.isSure(heard, known)) return heard;
+                return com.psthetech.swara.voice.stt.SecondListener.get(activity).addTo(heard, audio,
+                        guess -> VoiceCommandExecutor.namesSomething(guess, known));
             }
             @Override public void close() { }
         };
@@ -488,8 +514,18 @@ public final class VoiceUiCoordinator implements VoiceSessionController.Listener
                 executor,
                 voice,
                 this::cachedLibraryIndex, // main thread: never builds, see startSession()
-                playback::duckForVoice,
-                playback::unduckForVoice,
+                () -> {
+                    if (android.os.Build.VERSION.SDK_INT >= 33) {
+                        com.psthetech.swara.voice.wake.WakeWordService.hold(true);
+                    }
+                    playback.duckForVoice();
+                },
+                () -> {
+                    if (android.os.Build.VERSION.SDK_INT >= 33) {
+                        com.psthetech.swara.voice.wake.WakeWordService.hold(false);
+                    }
+                    playback.unduckForVoice();
+                },
                 worker,
                 main::post,
                 () -> true,
@@ -534,37 +570,16 @@ public final class VoiceUiCoordinator implements VoiceSessionController.Listener
 
     // --- library index ---
 
-    /** Main thread safe: the last built index, or null. Never runs LibraryIndex.build. */
+    /** Main thread safe: the last built index, or null. */
     @Nullable
     private LibraryIndex cachedLibraryIndex() {
-        synchronized (indexLock) {
-            return index;
-        }
+        return com.psthetech.swara.voice.VoiceLibrary.get(activity).cached();
     }
 
-    /** Worker thread only. Rebuilds only when the repository's cached library changed. */
+    /** Worker thread only. */
     @Nullable
     private LibraryIndex libraryIndex() {
-        synchronized (indexLock) {
-            int v = MusicRepository.getLibraryCacheVersion();
-            com.psthetech.swara.data.repository.ArtistAliasRepository aliases =
-                    com.psthetech.swara.data.repository.ArtistAliasRepository.get(activity);
-            com.psthetech.swara.data.repository.ArtistAliasRepository.Snapshot snap = aliases.snapshot();
-            com.psthetech.swara.util.ArtistAliasResolver resolver = snap.resolver;
-            long aliasVersion = snap.version;
-            if (index != null && v == indexVersion && aliasVersion == indexAliasVersion) return index;
-            List<Song> songs = MusicRepository.getCachedLibrarySongs();
-            if (songs.isEmpty()) return index; // not loaded yet (or keep the last good one)
-            long t0 = System.nanoTime();
-            index = LibraryIndex.build(songs, resolver);
-            indexVersion = v;
-            indexAliasVersion = aliasVersion;
-            if (BuildConfig.DEBUG) {
-                Log.d(TAG, "library index built: " + songs.size() + " songs in "
-                        + (System.nanoTime() - t0) / 1_000_000 + " ms");
-            }
-            return index;
-        }
+        return com.psthetech.swara.voice.VoiceLibrary.get(activity).index();
     }
 
     // --- helpers ---

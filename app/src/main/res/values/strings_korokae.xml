@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="korokae_error_not_library">Korokae works only on songs stored on this phone</string>
+    <string name="korokae_error_missing">Korokae could not open this song. It may have been changed or removed</string>
+    <string name="korokae_error_format">Korokae cannot read this song\'s format</string>
+    <string name="korokae_error_too_long">Korokae works on songs up to 20 minutes long</string>
+    <string name="korokae_error_interrupted">Korokae was stopped by the phone. Tap to try again</string>
+    <string name="korokae_error_playback">The Korokae version could not be played. Tap to try again</string>
+    <string name="korokae_error_storage">Not enough free storage for Korokae</string>
+    <string name="korokae_error_memory">Not enough free memory for Korokae. Close some apps and try again</string>
+    <string name="korokae_error_model">Korokae is not available on this phone</string>
+    <string name="korokae_error_unknown">Korokae could not remove the vocals from this song</string>
+</resources>

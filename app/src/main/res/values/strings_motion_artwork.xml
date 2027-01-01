@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="motion_artwork_choose">Set motion artwork</string>
+    <string name="motion_artwork_remove">Remove motion artwork</string>
+    <string name="motion_artwork_saved">Motion artwork saved</string>
+    <string name="motion_artwork_failed">Couldn’t add this video. Choose a supported clip up to 60 seconds and 24 MB.</string>
+</resources>

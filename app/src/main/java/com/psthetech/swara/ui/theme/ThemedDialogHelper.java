@@ -207,10 +207,7 @@ public final class ThemedDialogHelper {
                                               @Nullable String message,
                                               @NonNull String positiveButtonText,
                                               @NonNull Runnable onConfirm) {
-        DesignTokens currentTokens = MorphismThemeManager.getInstance().getCurrentTokens();
-        final DesignTokens tokens = currentTokens != null ? currentTokens : new DesignTokens(context, null, false);
-
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context);
+        MaterialAlertDialogBuilder builder = MorphismThemeManager.createDialogBuilder(context);
         builder.setTitle(title);
         if (message != null && !message.isEmpty()) {
             builder.setMessage(message);
@@ -218,18 +215,7 @@ public final class ThemedDialogHelper {
         builder.setPositiveButton(positiveButtonText, (d, w) -> onConfirm.run());
         builder.setNegativeButton(R.string.cancel, null);
 
-        androidx.appcompat.app.AlertDialog dialog = builder.create();
-        dialog.setOnShowListener(d -> {
-            int accent = tokens.getAccentColor();
-            int secondary = tokens.getTextSecondaryColor();
-            if (dialog.getButton(AlertDialog.BUTTON_POSITIVE) != null) {
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(accent);
-            }
-            if (dialog.getButton(AlertDialog.BUTTON_NEGATIVE) != null) {
-                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(secondary);
-            }
-        });
-        dialog.show();
+        builder.show();
     }
 
     /**
@@ -239,21 +225,12 @@ public final class ThemedDialogHelper {
                                             @NonNull String title,
                                             @NonNull CharSequence[] items,
                                             @NonNull ItemClickListener listener) {
-        DesignTokens currentTokens = MorphismThemeManager.getInstance().getCurrentTokens();
-        final DesignTokens tokens = currentTokens != null ? currentTokens : new DesignTokens(context, null, false);
-
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context);
+        MaterialAlertDialogBuilder builder = MorphismThemeManager.createDialogBuilder(context);
         builder.setTitle(title);
         builder.setItems(items, (d, which) -> listener.onItemClick(which));
         builder.setNegativeButton(R.string.cancel, null);
 
-        androidx.appcompat.app.AlertDialog dialog = builder.create();
-        dialog.setOnShowListener(d -> {
-            if (dialog.getButton(AlertDialog.BUTTON_NEGATIVE) != null) {
-                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(tokens.getTextSecondaryColor());
-            }
-        });
-        dialog.show();
+        builder.show();
     }
 
     /**

@@ -6,9 +6,11 @@ import android.view.View;
 import android.widget.PopupMenu;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.psthetech.swara.R;
 import com.psthetech.swara.domain.model.Song;
+import com.psthetech.swara.ui.selection.SongSelection;
 
 /**
  * Builds the per-song overflow ("3 dots") menu so every song list in the app
@@ -27,13 +29,15 @@ public final class SongMenuHelper {
     private static final int ID_EDIT_INFO = 9;
     private static final int ID_START_VIBE = 10;
     private static final int ID_SET_MOOD = 11;
+    private static final int ID_SELECT = 12;
 
     private SongMenuHelper() {}
 
     public static void show(@NonNull Context ctx, @NonNull View anchor, @NonNull Song song,
                             boolean isFavorite, boolean showRemoveFromPlaylist,
-                            @NonNull SongAdapter.Listener listener) {
+                            @NonNull SongAdapter.Listener listener, @Nullable SongSelection selection) {
         PopupMenu popup = new PopupMenu(ctx, anchor);
+        if (selection != null) popup.getMenu().add(0, ID_SELECT, 0, ctx.getString(R.string.select_songs));
         popup.getMenu().add(0, ID_PLAY_NEXT, 0, ctx.getString(R.string.play_next));
         popup.getMenu().add(0, ID_ADD_TO_QUEUE, 1, ctx.getString(R.string.add_to_queue));
         popup.getMenu().add(0, ID_START_VIBE, 2, ctx.getString(R.string.start_vibe_mode));
@@ -50,6 +54,7 @@ public final class SongMenuHelper {
         popup.getMenu().add(0, ID_SHARE, 8, ctx.getString(R.string.share));
         popup.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
+                case ID_SELECT: selection.start(song); return true;
                 case ID_PLAY_NEXT: listener.onPlayNext(song); return true;
                 case ID_ADD_TO_QUEUE: listener.onAddToQueue(song); return true;
                 case ID_START_VIBE: listener.onStartVibe(song); return true;

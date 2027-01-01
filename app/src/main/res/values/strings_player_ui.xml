@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="queue_clear_upcoming">Clear upcoming</string>
+    <string name="queue_stop_and_clear">Stop and clear</string>
+    <string name="queue_stop_and_clear_confirmation">Stop playback and remove every track from this queue?</string>
+    <string name="queue_empty_help">Your queue is empty. Play a song or add one from your library.</string>
+    <string name="queue_move_up">Move up</string>
+    <string name="queue_move_down">Move down</string>
+    <string name="queue_remove_item">Remove from queue</string>
+    <string name="queue_remove_current">Remove current track</string>
+    <string name="queue_current_track">Current track</string>
+    <string name="queue_item_options">Queue options for %1$s</string>
+    <string name="audio_output_instructions">Choose where your music plays in Android’s media output picker.</string>
+    <string name="audio_output_open_picker">Open media output picker</string>
+    <string name="audio_output_picker_unavailable">Android couldn’t open its output picker. Use the media controls in Quick Settings to change where audio plays.</string>
+    <string name="audio_output_connected">Connected outputs</string>
+    <string name="audio_output_no_devices">No audio devices detected.</string>
+    <string name="player_connecting">Connecting to player…</string>
+    <string name="player_connection_failed">Can’t connect to the player.</string>
+    <string name="player_buffering">Buffering…</string>
+    <string name="player_duration_unknown">Duration unavailable</string>
+    <string name="player_time_unknown">—</string>
+    <string name="player_file_failed">Can’t play this track. Retry or skip to another track.</string>
+    <string name="player_retry">Retry playback</string>
+    <string name="player_share_file">Share audio file</string>
+    <string name="player_share_nearby">Share with nearby devices</string>
+    <string name="player_karaoke_preparing">Preparing karaoke… %1$d%%</string>
+    <string name="player_karaoke_preparing_state">Preparing karaoke</string>
+    <string name="player_karaoke_active">Karaoke is on</string>
+    <string name="player_mini_error">Playback interrupted</string>
+    <string name="player_open_now_playing">Open Now Playing. %1$s. %2$s</string>
+    <string name="player_sleep_extend">Add 15 minutes</string>
+    <string name="player_sleep_end_active">Timer set for the end of this track</string>
+</resources>

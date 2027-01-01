@@ -53,7 +53,7 @@ def test_batcher_third_positive_and_snr_draw(tiny_root, monkeypatch):
     real = MixConfig.sample_snr
     monkeypatch.setattr(MixConfig, "sample_snr", lambda self, rng: (snr_calls.append(1), real(self, rng))[1])
     x, y = b.batch(9)
-    assert x.shape == (9, 16000) and y.shape == (9,)
+    assert x.shape == (9, 24000) and y.shape == (9,)
     assert int(y.sum()) == 3  # exactly one third positives
     assert len(snr_calls) >= 3  # drawn per mixed example (positives always; negatives when a clip is mixed)
     assert float(x.abs().max()) <= 1.0
@@ -65,7 +65,7 @@ def test_hard_negative_mining_returns_top_scoring(tiny_root):
     torch.manual_seed(0)
     m = WakeNet().eval()
     hard = mine_hard_negatives(m, b, n_keep=4, n_candidates=12)
-    assert len(hard) == 4 and all(w.shape == (16000,) for w in hard)
+    assert len(hard) == 4 and all(w.shape == (24000,) for w in hard)
     with torch.no_grad():
         scores = [float(m(torch.from_numpy(w)[None])[0]) for w in hard]
     assert scores == sorted(scores, reverse=True)

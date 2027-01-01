@@ -1,10 +1,12 @@
 package com.psthetech.swara.ui.library;
 
+import android.os.Build;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.Button;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -20,6 +22,8 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.psthetech.swara.R;
 import com.psthetech.swara.data.repository.ShuffleEngine;
 import com.psthetech.swara.domain.model.Song;
+import com.psthetech.swara.download.LinkAudioViewModel;
+import com.psthetech.swara.ui.selection.SongSelection;
 import com.psthetech.swara.ui.adapter.SongAdapter;
 import com.psthetech.swara.ui.playlists.AddToPlaylistDialog;
 import com.psthetech.swara.ui.viewmodel.FavoritesViewModel;
@@ -58,6 +62,7 @@ public class SongsFragment extends Fragment implements SongAdapter.Listener {
     private List<Song> lastShuffleOrder = null;
 
     private SongAdapter songAdapter;
+    private SongSelection selection;
 
     @Nullable
     @Override
@@ -83,6 +88,20 @@ public class SongsFragment extends Fragment implements SongAdapter.Listener {
         btnShuffle   = view.findViewById(R.id.btnShuffle);
         btnViewMode  = view.findViewById(R.id.btnViewMode);
 
+        View download = view.findViewById(R.id.btnDownloadFromLink);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            download.setVisibility(View.VISIBLE);
+            new ViewModelProvider(requireActivity()).get(LinkAudioViewModel.class).indicator()
+                    .observe(getViewLifecycleOwner(), message -> androidx.core.view.ViewCompat
+                            .setStateDescription(download, message == 0 ? null : getString(message)));
+            download.setOnClickListener(v -> {
+                var nav = androidx.navigation.Navigation.findNavController(v);
+                if (nav.getCurrentDestination() != null && nav.getCurrentDestination().getId() == R.id.libraryFragment) {
+                    nav.navigate(R.id.action_library_to_downloads);
+                }
+            });
+        }
+
         songAdapter = new SongAdapter(this);
 
         android.content.SharedPreferences prefs = requireContext().getSharedPreferences("swara_ui_prefs", android.content.Context.MODE_PRIVATE);
@@ -92,6 +111,9 @@ public class SongsFragment extends Fragment implements SongAdapter.Listener {
 
         recyclerView.setLayoutManager(new LinearLayoutManager(getContext()));
         recyclerView.setAdapter(songAdapter);
+        selection = new SongSelection(this,
+                () -> songAdapter.getCurrentList(), () -> songAdapter.notifyDataSetChanged());
+        songAdapter.setSelection(selection, false);
         new ItemTouchHelper(new DragReorderCallback()).attachToRecyclerView(recyclerView);
 
         if (btnViewMode != null) {
@@ -180,9 +202,8 @@ public class SongsFragment extends Fragment implements SongAdapter.Listener {
         com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance()
                 .getDesignTokens().observe(getViewLifecycleOwner(), this::applyDesignTokens);
 
-        libraryViewModel.getIsLoading().observe(getViewLifecycleOwner(), isLoading -> {
-            if (progressBar != null) progressBar.setVisibility(isLoading ? View.VISIBLE : View.GONE);
-        });
+        libraryViewModel.getIsLoading().observe(getViewLifecycleOwner(), isLoading -> renderEmptyState());
+        libraryViewModel.getSongLoadFailed().observe(getViewLifecycleOwner(), failed -> renderEmptyState());
 
         favoritesViewModel.getFavoriteSongIds().observe(getViewLifecycleOwner(), ids -> {
             if (ids != null) {
@@ -197,16 +218,39 @@ public class SongsFragment extends Fragment implements SongAdapter.Listener {
         });
 
         libraryViewModel.getSongs().observe(getViewLifecycleOwner(), songs -> {
-            if (songs == null || songs.isEmpty()) {
-                if (layoutEmpty != null) layoutEmpty.setVisibility(View.VISIBLE);
-                recyclerView.setVisibility(View.GONE);
-            } else {
-                if (layoutEmpty != null) layoutEmpty.setVisibility(View.GONE);
-                recyclerView.setVisibility(View.VISIBLE);
-                if (dragList != null) return; // don't fight an in-progress drag
-                songAdapter.submitList(songs);
-            }
+            renderEmptyState();
+            if (dragList == null) songAdapter.submitList(songs);
         });
+    }
+
+    private void renderEmptyState() {
+        View root = getView();
+        if (root == null) return;
+        List<Song> songs = libraryViewModel.getAllSongs().getValue();
+        boolean hasSongs = songs != null && !songs.isEmpty();
+        boolean permission = com.psthetech.swara.util.PermissionHelper.hasAudioPermission(requireContext());
+        boolean loading = Boolean.TRUE.equals(libraryViewModel.getIsLoading().getValue());
+        boolean failed = Boolean.TRUE.equals(libraryViewModel.getSongLoadFailed().getValue());
+        recyclerView.setVisibility(hasSongs && permission ? View.VISIBLE : View.GONE);
+        progressBar.setVisibility(!hasSongs && permission && loading ? View.VISIBLE : View.GONE);
+        layoutEmpty.setVisibility(!hasSongs && permission && !loading ? View.VISIBLE : View.GONE);
+        btnShuffle.setEnabled(hasSongs && permission);
+        TextView title = root.findViewById(R.id.tvEmptyTitle);
+        TextView subtitle = root.findViewById(R.id.tvEmptySubtitle);
+        title.setText(failed ? R.string.library_load_failed : R.string.library_empty_title);
+        subtitle.setText(failed ? R.string.library_load_retry_hint : R.string.library_empty_subtitle);
+        Button action = root.findViewById(R.id.songs_empty_action);
+        if (failed) {
+            action.setText(R.string.library_retry);
+            action.setOnClickListener(v -> libraryViewModel.loadSongs());
+            action.setVisibility(View.VISIBLE);
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            action.setText(R.string.downloads_title);
+            action.setOnClickListener(v -> root.findViewById(R.id.btnDownloadFromLink).performClick());
+            action.setVisibility(View.VISIBLE);
+        } else {
+            action.setVisibility(View.GONE);
+        }
     }
 
     private void applyDesignTokens(com.psthetech.swara.ui.theme.DesignTokens tokens) {
@@ -235,6 +279,10 @@ public class SongsFragment extends Fragment implements SongAdapter.Listener {
             btnSort.setBackground(tokens.createSurfaceVariantDrawable(requireContext()));
             btnSort.setColorFilter(tokens.getReadableAccentColor());
         }
+
+        ImageView download = view.findViewById(R.id.btnDownloadFromLink);
+        download.setBackground(tokens.createSurfaceVariantDrawable(requireContext()));
+        download.setColorFilter(tokens.getReadableAccentColor());
 
         if (btnShuffle != null) {
             btnShuffle.setBackground(tokens.createSurfaceVariantDrawable(requireContext()));
@@ -279,7 +327,7 @@ public class SongsFragment extends Fragment implements SongAdapter.Listener {
 
         @Override
         public boolean isLongPressDragEnabled() {
-            return true;
+            return !selection.isActive();
         }
 
         @Override

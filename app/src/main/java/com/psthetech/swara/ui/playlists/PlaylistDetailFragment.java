@@ -1,14 +1,18 @@
 package com.psthetech.swara.ui.playlists;
 
-import android.app.AlertDialog;
+import android.content.Context;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
+import android.widget.ListView;
 import android.widget.PopupMenu;
 import android.widget.TextView;
 
@@ -17,29 +21,45 @@ import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.Navigation;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.imageview.ShapeableImageView;
 import com.psthetech.swara.R;
+import com.psthetech.swara.SwaraApplication;
+import com.psthetech.swara.data.db.AppDatabase;
+import com.psthetech.swara.data.db.entity.PlaylistSong;
 import com.psthetech.swara.data.repository.PlaylistArtworkStore;
+import com.psthetech.swara.data.repository.PlaylistRepository;
 import com.psthetech.swara.domain.model.Song;
+import com.psthetech.swara.ui.selection.SongSelection;
+import com.psthetech.swara.playlistimport.PlaylistCsv;
+import com.psthetech.swara.playlistimport.PlaylistImporter;
 import com.psthetech.swara.ui.adapter.SongAdapter;
 import com.psthetech.swara.ui.playlists.AddToPlaylistDialog;
 import com.psthetech.swara.ui.viewmodel.FavoritesViewModel;
 import com.psthetech.swara.ui.viewmodel.LibraryViewModel;
 import com.psthetech.swara.ui.viewmodel.PlaybackViewModel;
 import com.psthetech.swara.ui.viewmodel.PlaylistViewModel;
+import com.psthetech.swara.ui.viewmodel.PlaylistViewModel.PlaylistTrack;
 import com.psthetech.swara.util.PlaylistArtworkHelper;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
 
 import com.psthetech.swara.data.repository.ShuffleEngine;
 
@@ -72,6 +92,11 @@ public class PlaylistDetailFragment extends Fragment implements SongAdapter.List
     private RecyclerView recyclerView;
     private View layoutEmpty;
     private SongAdapter songAdapter;
+    private SongSelection selection;
+    private List<Song> songsBeforeDrag;
+    private List<Song> pendingPlaylistSongs;
+    private AlertDialog addSongsDialog;
+    private boolean awaitingLibrary;
 
     private long playlistId = -1;
     private String playlistName = "Playlist";
@@ -94,6 +119,7 @@ public class PlaylistDetailFragment extends Fragment implements SongAdapter.List
     // Image picker — registered before fragment is started
     private ActivityResultLauncher<PickVisualMediaRequest> pickMedia;
     private ActivityResultLauncher<String> pickMediaFallback;
+    private ActivityResultLauncher<String> exportDocument;
 
     @Nullable
     @Override
@@ -113,6 +139,12 @@ public class PlaylistDetailFragment extends Fragment implements SongAdapter.List
                     if (uri != null && playlistId > 0) {
                         onArtworkPicked(uri);
                     }
+                });
+        exportDocument = registerForActivityResult(new ActivityResultContracts.CreateDocument("text/csv"),
+                uri -> {
+                    if (uri == null || getArguments() == null) return;
+                    long id = getArguments().getLong("playlistId", -1);
+                    if (id > 0) exportPlaylist(uri, id);
                 });
     }
 
@@ -193,10 +225,20 @@ public class PlaylistDetailFragment extends Fragment implements SongAdapter.List
         }
 
         // --- Song list ---
-        songAdapter = new SongAdapter(this);
+        songAdapter = isMixMode() ? new SongAdapter(this) : new PlaylistTrackAdapter(this);
+        songsBeforeDrag = null;
+        pendingPlaylistSongs = null;
         songAdapter.setShowRemoveFromPlaylist(!isMixMode());
         recyclerView.setLayoutManager(new LinearLayoutManager(getContext()));
         recyclerView.setAdapter(songAdapter);
+        selection = new SongSelection(this,
+                () -> songAdapter.getCurrentList(), () -> songAdapter.notifyDataSetChanged());
+        if (!isMixMode()) {
+            selection.setRemoveFromPlaylist(picked -> {
+                for (Song song : picked) onRemoveFromPlaylist(song);
+            });
+        }
+        songAdapter.setSelection(selection, isMixMode());
 
         if (isMixMode()) {
             // A mix is rebuilt daily, so editing is only offered once it is saved as a playlist.
@@ -221,7 +263,22 @@ public class PlaylistDetailFragment extends Fragment implements SongAdapter.List
         com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance()
                 .getDesignTokens().observe(getViewLifecycleOwner(), this::applyDesignTokens);
 
+        view.findViewById(R.id.playlist_detail_add_empty).setOnClickListener(v -> showAddSongsSheet());
+        if (isMixMode()) view.findViewById(R.id.playlist_detail_add_empty).setVisibility(View.GONE);
+        libraryViewModel.getIsLoading().observe(getViewLifecycleOwner(), loading -> {
+            if (awaitingLibrary && !Boolean.TRUE.equals(loading)) {
+                awaitingLibrary = false;
+                showSongPickerDialog(libraryViewModel.getAllSongs().getValue());
+            }
+        });
         observeData();
+    }
+
+    @Override
+    public void onDestroyView() {
+        awaitingLibrary = false;
+        if (addSongsDialog != null) addSongsDialog.dismiss();
+        super.onDestroyView();
     }
 
     /** Sets the playlist name on both the hero title and the sticky top-bar title. */
@@ -306,7 +363,7 @@ public class PlaylistDetailFragment extends Fragment implements SongAdapter.List
             addBg.setColor(tokens.isNightMode() ? tokens.getSurfaceElevatedColor() : tokens.getSurfaceColor());
             addBg.setStroke(Math.max(1, Math.round(density)), tokens.getStrokeColor());
             addSongs.setBackground(addBg);
-            addSongs.setColorFilter(tokens.getAccentColor());
+            addSongs.setColorFilter(tokens.getReadableAccentColor());
         }
 
         // Artwork frame & edit badge (Artwork itself remains authentic, never tinted)
@@ -344,8 +401,8 @@ public class PlaylistDetailFragment extends Fragment implements SongAdapter.List
         }
 
         if (btnSaveAsPlaylist != null) {
-            styleOutlinedButton(btnSaveAsPlaylist, tokens.getAccentColor(), ghostFill,
-                    tokens.getAccentColor(), density, cornerPx);
+            styleOutlinedButton(btnSaveAsPlaylist, tokens.getReadableAccentColor(), ghostFill,
+                    tokens.getReadableAccentColor(), density, cornerPx);
         }
 
         // Empty state styling
@@ -404,7 +461,8 @@ public class PlaylistDetailFragment extends Fragment implements SongAdapter.List
 
         // When songs change, reload artwork (collage may need regenerating)
         playlistViewModel.getSongsForPlaylist(playlistId).observe(getViewLifecycleOwner(), songs -> {
-            bindSongs(songs);
+            if (songsBeforeDrag == null) bindSongs(songs);
+            else pendingPlaylistSongs = songs;
 
             // Invalidate collage if needed (songs changed)
             PlaylistArtworkStore store = playlistViewModel.getPlaylistArtworkStore();
@@ -434,6 +492,10 @@ public class PlaylistDetailFragment extends Fragment implements SongAdapter.List
 
         if (layoutEmpty != null) {
             layoutEmpty.setVisibility(currentSongs.isEmpty() ? View.VISIBLE : View.GONE);
+        }
+        if (getView() != null) {
+            requireView().findViewById(R.id.btnPlayAll).setEnabled(!currentSongs.isEmpty());
+            requireView().findViewById(R.id.btnShuffle).setEnabled(!currentSongs.isEmpty());
         }
     }
 
@@ -597,69 +659,101 @@ public class PlaylistDetailFragment extends Fragment implements SongAdapter.List
     // ===== Add Songs =====
 
     private void showAddSongsSheet() {
-        // Load all library songs, then show a checklist dialog
-        libraryViewModel.getSongs().observe(getViewLifecycleOwner(), allSongs -> {
-            if (allSongs == null || allSongs.isEmpty()) return;
-            showSongPickerDialog(allSongs);
-        });
-        // Ensure songs are loaded
-        if (libraryViewModel.getSongs().getValue() == null ||
-                libraryViewModel.getSongs().getValue().isEmpty()) {
-            libraryViewModel.loadSongs();
+        if (awaitingLibrary || addSongsDialog != null) return;
+        List<Song> songs = libraryViewModel.getAllSongs().getValue();
+        if (songs != null && !songs.isEmpty()) {
+            showSongPickerDialog(songs);
+            return;
         }
+        if (!com.psthetech.swara.util.PermissionHelper.hasAudioPermission(requireContext())) {
+            android.widget.Toast.makeText(requireContext(), R.string.library_playlist_need_access,
+                    android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        awaitingLibrary = true;
+        if (!Boolean.TRUE.equals(libraryViewModel.getIsLoading().getValue())) libraryViewModel.loadSongs();
+        android.widget.Toast.makeText(requireContext(), R.string.library_playlist_loading_songs,
+                android.widget.Toast.LENGTH_SHORT).show();
     }
 
-    private void showSongPickerDialog(List<Song> allSongs) {
-        // Build display strings
-        CharSequence[] labels = new CharSequence[allSongs.size()];
-        boolean[] checked = new boolean[allSongs.size()];
-        for (int i = 0; i < allSongs.size(); i++) {
-            Song s = allSongs.get(i);
-            labels[i] = s.getTitle() + "\n" + s.getArtist();
-            // Pre-check songs already in playlist
-            for (Song existing : currentSongs) {
-                if (existing.getId() == s.getId()) {
-                    checked[i] = true;
-                    break;
-                }
-            }
+    private void showSongPickerDialog(@Nullable List<Song> library) {
+        if (library == null || library.isEmpty()) {
+            android.widget.Toast.makeText(requireContext(), R.string.library_playlist_no_library_songs,
+                    android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        Set<Long> existing = new HashSet<>();
+        for (Song song : currentSongs) existing.add(song.getId());
+        List<Song> available = new ArrayList<>();
+        for (Song song : library) {
+            if (!existing.contains(song.getId())) available.add(song);
+        }
+        if (available.isEmpty()) {
+            android.widget.Toast.makeText(requireContext(), R.string.library_playlist_no_more_songs,
+                    android.widget.Toast.LENGTH_LONG).show();
+            return;
         }
 
-        List<Song> toAdd = new ArrayList<>();
+        View form = getLayoutInflater().inflate(R.layout.dialog_playlist_choose_songs, null);
+        EditText query = form.findViewById(R.id.playlist_song_picker_query);
+        ListView results = form.findViewById(R.id.playlist_song_picker_results);
+        View empty = form.findViewById(R.id.playlist_song_picker_empty);
+        List<Song> visible = new ArrayList<>();
+        Set<Long> selected = new HashSet<>();
+        ArrayAdapter<String> labels = new ArrayAdapter<>(requireContext(),
+                android.R.layout.simple_list_item_multiple_choice, new ArrayList<>());
+        results.setAdapter(labels);
 
-        com.google.android.material.dialog.MaterialAlertDialogBuilder builder =
-                new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-                        .setTitle(R.string.add_songs)
-                        .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
-                            if (isChecked) {
-                                toAdd.add(allSongs.get(which));
-                            } else {
-                                toAdd.remove(allSongs.get(which));
-                            }
-                        })
-                        .setPositiveButton(R.string.done, (dialog, which) -> {
-                            if (!toAdd.isEmpty()) {
-                                playlistViewModel.addSongsToPlaylist(playlistId, toAdd);
-                            }
-                        })
-                        .setNegativeButton(R.string.cancel, null);
+        AlertDialog dialog = com.psthetech.swara.ui.theme.MorphismThemeManager.createDialogBuilder(requireContext())
+                .setTitle(R.string.add_songs)
+                .setView(form)
+                .setPositiveButton(R.string.done, (d, which) -> {
+                    List<Song> toAdd = new ArrayList<>();
+                    for (Song song : available) {
+                        if (selected.contains(song.getId())) toAdd.add(song);
+                    }
+                    if (!toAdd.isEmpty() && getView() != null) AddToPlaylistDialog.addSongsToPlaylist(
+                            requireView(), playlistId, playlistName, toAdd, playlistViewModel);
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .create();
+        dialog.setOnDismissListener(d -> addSongsDialog = null);
+        addSongsDialog = dialog;
+        dialog.show();
+        Button done = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        done.setEnabled(false);
 
-        androidx.appcompat.app.AlertDialog dialog = builder.create();
-        dialog.setOnShowListener(d -> {
-            com.psthetech.swara.ui.theme.DesignTokens tokens =
-                    com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance().getCurrentTokens();
-            if (tokens != null) {
-                if (dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE) != null) {
-                    dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
-                            .setTextColor(tokens.getAccentColor());
-                }
-                if (dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE) != null) {
-                    dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE)
-                            .setTextColor(tokens.getTextSecondaryColor());
+        Runnable filter = () -> {
+            String needle = query.getText().toString().trim().toLowerCase(Locale.ROOT);
+            visible.clear();
+            labels.setNotifyOnChange(false);
+            labels.clear();
+            results.clearChoices();
+            for (Song song : available) {
+                if (song.getTitle().toLowerCase(Locale.ROOT).contains(needle)
+                        || song.getArtist().toLowerCase(Locale.ROOT).contains(needle)) {
+                    visible.add(song);
+                    labels.add(getString(R.string.library_playlist_song_label, song.getTitle(), song.getArtist()));
                 }
             }
+            labels.notifyDataSetChanged();
+            for (int i = 0; i < visible.size(); i++) {
+                if (selected.contains(visible.get(i).getId())) results.setItemChecked(i, true);
+            }
+            empty.setVisibility(visible.isEmpty() ? View.VISIBLE : View.GONE);
+        };
+        results.setOnItemClickListener((parent, row, position, id) -> {
+            long songId = visible.get(position).getId();
+            if (results.isItemChecked(position)) selected.add(songId);
+            else selected.remove(songId);
+            done.setEnabled(!selected.isEmpty());
         });
-        dialog.show();
+        query.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { filter.run(); }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+        filter.run();
     }
 
     // ===== Overflow menu =====
@@ -668,14 +762,44 @@ public class PlaylistDetailFragment extends Fragment implements SongAdapter.List
         PopupMenu popup = new PopupMenu(requireContext(), anchor);
         popup.getMenu().add(0, 1, 0, R.string.rename_playlist);
         popup.getMenu().add(0, 2, 1, R.string.delete_playlist);
+        popup.getMenu().add(0, 3, 2, R.string.playlist_export_csv);
         popup.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1: showRenameDialog(); return true;
                 case 2: confirmDelete(); return true;
+                case 3:
+                    exportDocument.launch(playlistName.replace('/', '_').replace('\\', '_')
+                            .replaceAll("\\p{Cntrl}", "_") + ".csv");
+                    return true;
             }
             return false;
         });
         popup.show();
+    }
+
+    private void exportPlaylist(Uri destination, long id) {
+        Context app = requireContext().getApplicationContext();
+        SwaraApplication.getInstance().getIoExecutor().execute(() -> {
+            int message = R.string.playlist_export_ok;
+            try {
+                PlaylistRepository repository = new PlaylistRepository(AppDatabase.getInstance(app));
+                List<PlaylistImporter.Entry> entries = new ArrayList<>();
+                for (PlaylistSong track : repository.getPlaylistSongsBlocking(id)) {
+                    entries.add(new PlaylistImporter.Entry(track.title, track.artist, track.album, "", track.duration));
+                }
+                try (OutputStream stream = app.getContentResolver().openOutputStream(destination, "wt")) {
+                    if (stream == null) throw new IOException("Could not open the export document");
+                    try (OutputStreamWriter writer = new OutputStreamWriter(stream, StandardCharsets.UTF_8)) {
+                        PlaylistCsv.write(writer, entries);
+                    }
+                }
+            } catch (IOException | RuntimeException failure) {
+                message = R.string.playlist_export_error;
+            }
+            int result = message;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
+                    android.widget.Toast.makeText(app, result, android.widget.Toast.LENGTH_SHORT).show());
+        });
     }
 
     private void showRenameDialog() {
@@ -735,8 +859,8 @@ public class PlaylistDetailFragment extends Fragment implements SongAdapter.List
 
     @Override
     public void onRemoveFromPlaylist(Song song) {
-        if (playlistId != -1) {
-            playlistViewModel.removeSongFromPlaylist(playlistId, song.getId());
+        if (playlistId != -1 && song instanceof PlaylistTrack) {
+            playlistViewModel.removeOccurrence(playlistId, occurrenceId(song));
         }
     }
 
@@ -763,39 +887,132 @@ public class PlaylistDetailFragment extends Fragment implements SongAdapter.List
 
     // ===== Drag-to-reorder =====
 
+    private static long occurrenceId(Song song) {
+        return ((PlaylistTrack) song).occurrenceId;
+    }
+
     private class ReorderCallback extends ItemTouchHelper.SimpleCallback {
+        private int startPosition = RecyclerView.NO_POSITION;
+        private int endPosition = RecyclerView.NO_POSITION;
 
         ReorderCallback() {
             super(ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0);
         }
 
         @Override
+        public boolean isLongPressDragEnabled() {
+            return !selection.isActive();
+        }
+
+        @Override
         public boolean onMove(@NonNull RecyclerView rv,
                               @NonNull RecyclerView.ViewHolder from,
                               @NonNull RecyclerView.ViewHolder to) {
-            int fromPos = from.getAdapterPosition();
-            int toPos   = to.getAdapterPosition();
+            int fromPos = from.getBindingAdapterPosition();
+            int toPos = to.getBindingAdapterPosition();
+            if (fromPos == RecyclerView.NO_POSITION || toPos == RecyclerView.NO_POSITION
+                    || fromPos == toPos || fromPos >= currentSongs.size()
+                    || toPos >= currentSongs.size()) return false;
 
-            if (fromPos < 0 || toPos < 0 || fromPos >= currentSongs.size()
-                    || toPos >= currentSongs.size()) {
-                return false;
+            if (songsBeforeDrag == null) {
+                songsBeforeDrag = new ArrayList<>(currentSongs);
+                startPosition = fromPos;
             }
-
-            // Update local list for instant visual feedback
-            List<Song> mutable = new ArrayList<>(currentSongs);
-            Collections.swap(mutable, fromPos, toPos);
-            currentSongs = mutable;
-            songAdapter.submitList(new ArrayList<>(currentSongs));
-
-            // Persist new positions
-            Song moved = currentSongs.get(toPos);
-            playlistViewModel.reorderSong(playlistId, moved.getId(), toPos);
-
+            endPosition = toPos;
+            PlaylistTrackAdapter adapter = (PlaylistTrackAdapter) songAdapter;
+            adapter.moveTrack(fromPos, toPos);
+            currentSongs = adapter.getCurrentList();
             return true;
         }
 
         @Override
+        public void onSelectedChanged(@Nullable RecyclerView.ViewHolder holder, int actionState) {
+            super.onSelectedChanged(holder, actionState);
+            if (actionState != ItemTouchHelper.ACTION_STATE_IDLE || songsBeforeDrag == null) return;
+
+            if (startPosition != endPosition) {
+                long moved = occurrenceId(songsBeforeDrag.get(startPosition));
+                long target = occurrenceId(songsBeforeDrag.get(endPosition));
+                playlistViewModel.moveOccurrence(playlistId, moved, target);
+            }
+            songsBeforeDrag = null;
+            if (pendingPlaylistSongs != null) {
+                bindSongs(pendingPlaylistSongs);
+                pendingPlaylistSongs = null;
+            }
+        }
+
+        @Override
         public void onSwiped(@NonNull RecyclerView.ViewHolder holder, int dir) {}
+    }
+
+    /** Playlist drag moves must update the adapter immediately for ItemTouchHelper. */
+    private static final class PlaylistTrackAdapter extends SongAdapter {
+        private List<Song> tracks = new ArrayList<>();
+
+        PlaylistTrackAdapter(Listener listener) {
+            super(listener);
+            setHasStableIds(true);
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return occurrenceId(getItem(position));
+        }
+
+        @Override
+        public int getItemCount() {
+            return tracks.size();
+        }
+
+        @Override
+        protected Song getItem(int position) {
+            return tracks.get(position);
+        }
+
+        @NonNull
+        @Override
+        public List<Song> getCurrentList() {
+            return Collections.unmodifiableList(tracks);
+        }
+
+        @Override
+        public void submitList(@Nullable List<Song> list) {
+            List<Song> previous = tracks;
+            tracks = list != null ? new ArrayList<>(list) : new ArrayList<>();
+            DiffUtil.calculateDiff(new DiffUtil.Callback() {
+                @Override
+                public int getOldListSize() {
+                    return previous.size();
+                }
+
+                @Override
+                public int getNewListSize() {
+                    return tracks.size();
+                }
+
+                @Override
+                public boolean areItemsTheSame(int oldPosition, int newPosition) {
+                    return occurrenceId(previous.get(oldPosition)) == occurrenceId(tracks.get(newPosition));
+                }
+
+                @Override
+                public boolean areContentsTheSame(int oldPosition, int newPosition) {
+                    Song oldTrack = previous.get(oldPosition);
+                    Song newTrack = tracks.get(newPosition);
+                    return oldTrack.getTitle().equals(newTrack.getTitle())
+                            && oldTrack.getArtist().equals(newTrack.getArtist())
+                            && oldTrack.getAlbum().equals(newTrack.getAlbum())
+                            && oldTrack.getAlbumId() == newTrack.getAlbumId()
+                            && oldTrack.getDuration() == newTrack.getDuration();
+                }
+            }).dispatchUpdatesTo(this);
+        }
+
+        void moveTrack(int from, int to) {
+            tracks.add(to, tracks.remove(from));
+            notifyItemMoved(from, to);
+        }
     }
 
     private static String formatTotalDuration(long totalMs) {

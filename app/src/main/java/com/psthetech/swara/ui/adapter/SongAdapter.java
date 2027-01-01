@@ -9,12 +9,14 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.psthetech.swara.R;
 import com.psthetech.swara.domain.model.Song;
+import com.psthetech.swara.ui.selection.SongSelection;
 import com.psthetech.swara.ui.theme.DesignTokens;
 import com.psthetech.swara.ui.theme.MorphismThemeManager;
 import com.psthetech.swara.util.ArtworkHelper;
@@ -61,10 +63,18 @@ public class SongAdapter extends ListAdapter<Song, SongAdapter.ViewHolder> {
     private boolean showRemoveFromPlaylist = false;
     private long currentPlayingSongId = -1L;
     private boolean isExpandedMode = false;
+    @Nullable private SongSelection selection;
+    private boolean longPressSelects;
 
     public SongAdapter(@NonNull Listener listener) {
         super(DIFF_CALLBACK);
         this.listener = listener;
+    }
+
+    /** @param longPress false on lists that already use long-press to drag rows. */
+    public void setSelection(@NonNull SongSelection selection, boolean longPress) {
+        this.selection = selection;
+        this.longPressSelects = longPress;
     }
 
     public void setExpandedMode(boolean expanded) {
@@ -194,6 +204,7 @@ public class SongAdapter extends ListAdapter<Song, SongAdapter.ViewHolder> {
         });
 
         holder.ivMore.setOnClickListener(v -> showContextMenu(v, song, ctx));
+        bindSelection(holder, song);
     }
 
     @Override
@@ -210,9 +221,26 @@ public class SongAdapter extends ListAdapter<Song, SongAdapter.ViewHolder> {
             }
             holder.tvTitle.setTypeface(null, isCurrentlyPlaying ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
             applyPlaybackGlow(holder, isCurrentlyPlaying, tokens);
+            if (selection != null) selection.decorate(holder.itemView, song);
             return;
         }
         super.onBindViewHolder(holder, position, payloads);
+    }
+
+    private void bindSelection(ViewHolder holder, Song song) {
+        if (selection == null) return;
+        selection.decorate(holder.itemView, song);
+        boolean picking = selection.isActive();
+        holder.ivFavorite.setVisibility(picking ? View.INVISIBLE : View.VISIBLE);
+        holder.ivMore.setVisibility(picking ? View.INVISIBLE : View.VISIBLE);
+        if (picking) holder.itemView.setOnClickListener(v -> selection.toggle(song));
+        if (longPressSelects) {
+            holder.itemView.setOnLongClickListener(v -> {
+                if (selection.isActive()) selection.toggle(song);
+                else selection.start(song);
+                return true;
+            });
+        }
     }
 
     @Override
@@ -234,6 +262,7 @@ public class SongAdapter extends ListAdapter<Song, SongAdapter.ViewHolder> {
         }
         holder.tvTitle.setTypeface(null, android.graphics.Typeface.NORMAL);
         // Reset scale and alpha
+        holder.itemView.setForeground(null);
         holder.itemView.setScaleX(1.0f);
         holder.itemView.setScaleY(1.0f);
         holder.itemView.setAlpha(1.0f);
@@ -287,7 +316,7 @@ public class SongAdapter extends ListAdapter<Song, SongAdapter.ViewHolder> {
 
     private void showContextMenu(View anchor, Song song, Context ctx) {
         SongMenuHelper.show(ctx, anchor, song, favoriteSongIds.contains(song.getId()),
-                showRemoveFromPlaylist, listener);
+                showRemoveFromPlaylist, listener, selection);
     }
 
     // ===== ViewHolder =====

@@ -5,6 +5,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assume.assumeFalse;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
 import com.psthetech.swara.lan.LanLibrary;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -28,7 +29,8 @@ public class AndroidSharingIdentityTest {
                 return track.id.equals(id) ? new ByteArrayInputStream(expected) : null;
             }
         };
-        try (LanLibrary.Server server = AndroidSharingIdentity.serve(addresses.get(0), source)) {
+        try (LanLibrary.Server server = AndroidSharingIdentity.serve(
+                InstrumentationRegistry.getInstrumentation().getContext(), addresses.get(0), source)) {
             LanLibrary.Peer peer = LanLibrary.Peer.pair(server.address(), server.code());
             assertEquals(track.title, peer.list().get(0).title);
             ByteArrayOutputStream received = new ByteArrayOutputStream();

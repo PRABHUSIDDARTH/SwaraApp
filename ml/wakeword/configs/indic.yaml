@@ -1,0 +1,72 @@
+# Wake-word training for Indian speakers (kaggle/run.py). base.yaml stays the US/UK-only baseline.
+# Same licence gate: CC0-1.0, CC-BY-3.0, CC-BY-4.0 or own audio only.
+sample_rate: 16000
+window_samples: 24000        # 1.5 s detector window
+data_root: data              # git-ignored
+
+noise:                       # synthetic room-noise backgrounds (own)
+  kinds: [white, pink, brown, hum, fan]
+  clips_per_kind: 4
+  seconds: 5.0
+  seed: 0
+
+mix:
+  snr_db: [-5.0, 15.0]
+  cheap_mic_p: 0.3
+  cheap_mic_band_hz: [300, 3400]
+  reverb_p: 0.5
+  gain_db: [-6.0, 0.0]
+
+librispeech:                 # CC BY 4.0; clips (about 12 s each)
+  limits: {train: 2500, val: 1700, test: 2620}
+
+train:
+  # Data roots whose manifest.csv files are merged (absent roots are skipped) and validated together.
+  roots: []                    # set by kaggle/run.py
+  batch_size: 96               # one third positives
+  epochs: 40
+  workers: 4
+  steps_per_epoch: 200
+  lr: 0.002
+  patience: 8                  # early stop on val loss
+  val_examples: 600
+  hard_neg_candidates: 4000    # windows scanned per epoch
+  hard_neg_per_epoch: 256      # top-scoring ones kept
+  hard_neg_max: 2048           # pool cap (oldest dropped)
+  hard_neg_frac: 0.25          # share of each batch's negatives drawn from the hard pool
+  seed: 0
+  cache_bytes: 2000000000      # LRU cap on cached decoded audio (bytes)
+  long_clip_seconds: 10.0      # longer files are randomly cropped on load, never cached whole
+
+gpu_train:                   # wakeword/gpu_train.py; each size trains on a GPU of its own
+  sizes: [base, large]
+  epochs: 36
+  steps_per_epoch: 500
+  batch_size: 512
+  lr: 0.004
+  mine_hops: 300000          # train hops scored every second epoch
+  mine_keep: 6000            # hardest ones kept, for four rounds
+  max_minutes: 150
+  seed: 0
+
+gate:
+  min_negative_hours: 10.0     # held-out test negative stream must be at least this long, else the gate fails
+
+accents:
+  positive_variants: 3
+  blends: {train: 90, val: 8, test: 8}
+  voices: [af_alloy, af_aoede, af_bella, af_heart, af_jessica, af_kore, af_nicole, af_nova, af_river, af_sarah,
+           af_sky, am_adam, am_echo, am_eric, am_fenrir, am_liam, am_michael, am_onyx, am_puck,
+           am_santa, bf_alice, bf_emma, bf_isabella, bf_lily, bm_daniel, bm_fable, bm_george,
+           bm_lewis, ef_dora, em_alex, em_santa, ff_siwis, hf_alpha, hf_beta, hm_omega, hm_psi,
+           if_sara, im_nicola, jf_alpha, jf_gongitsune, jf_nezumi, jf_tebukuro, jm_kumo, pf_dora,
+           pm_alex, pm_santa, zf_xiaobei, zf_xiaoni, zf_xiaoxiao, zf_xiaoyi, zm_yunjian, zm_yunxi,
+           zm_yunxia, zm_yunyang]
+
+fleurs:                      # CC BY 4.0; clips per language
+  languages: [hi_in, ta_in, te_in, kn_in, ml_in, bn_in, mr_in, gu_in, pa_in]
+  limits: {train: 400, dev: 200, test: 350}
+
+songs:                       # a third each: instrumental, voice over instrumental, solo singing
+  counts: {train: 1200, val: 240, test: 240}
+  seconds: {train: 20, val: 60, test: 60}

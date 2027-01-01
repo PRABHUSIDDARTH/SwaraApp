@@ -45,11 +45,17 @@ public class DeckTimeView extends View {
     public void setTimes(long elapsedMs, long totalMs) {
         elapsedLength = DeckTimeText.write(elapsedMs, elapsed, 0);
         total[0] = '/';
-        totalLength = 1 + DeckTimeText.write(totalMs, total, 1);
+        if (totalMs > 0) {
+            totalLength = 1 + DeckTimeText.write(totalMs, total, 1);
+        } else {
+            total[1] = '-';
+            totalLength = 2;
+        }
         // Spoken form of the dots; built here, never in onDraw.
         setContentDescription(getResources().getString(R.string.cd_deck_time,
                 TimeFormatter.formatAccessible(elapsedMs),
-                TimeFormatter.formatAccessible(totalMs)));
+                totalMs > 0 ? TimeFormatter.formatAccessible(totalMs)
+                        : getResources().getString(R.string.player_duration_unknown)));
         invalidate();
     }
 

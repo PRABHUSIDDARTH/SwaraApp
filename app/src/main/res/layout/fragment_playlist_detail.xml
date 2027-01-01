@@ -88,7 +88,7 @@
                         android:ellipsize="end"
                         android:maxLines="1"
                         android:gravity="center"
-                        android:textColor="@color/swara_text_primary"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="20sp"
                         android:fontFamily="sans-serif-medium"
                         android:textStyle="bold" />
@@ -99,7 +99,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:gravity="center"
-                        android:textColor="@color/swara_text_muted"
+                        android:textColor="?android:attr/textColorSecondary"
                         android:textSize="13sp" />
 
                 </LinearLayout>
@@ -148,7 +148,7 @@
                     android:alpha="0"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:textColor="@color/swara_text_primary"
+                    android:textColor="?attr/colorOnSurface"
                     android:textSize="17sp"
                     android:fontFamily="sans-serif-medium"
                     android:textStyle="bold" />
@@ -198,8 +198,8 @@
 
             <ImageView
                 android:id="@+id/btnAddSongs"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@drawable/ripple_circle"
                 android:contentDescription="@string/add_songs"
                 android:padding="10dp"
@@ -247,7 +247,7 @@
                 android:fontFamily="sans-serif-medium"
                 android:gravity="center"
                 android:text="@string/playlist_empty_title"
-                android:textColor="@color/swara_text_primary"
+                android:textColor="?attr/colorOnSurface"
                 android:textSize="@dimen/text_title_md" />
 
             <TextView
@@ -256,8 +256,16 @@
                 android:layout_marginTop="@dimen/dp_8"
                 android:gravity="center"
                 android:text="@string/playlist_empty_subtitle"
-                android:textColor="@color/swara_text_secondary"
+                android:textColor="?android:attr/textColorSecondary"
                 android:textSize="@dimen/text_body_sm" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/playlist_detail_add_empty"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:minHeight="48dp"
+                android:text="@string/add_songs" />
 
         </LinearLayout>
 

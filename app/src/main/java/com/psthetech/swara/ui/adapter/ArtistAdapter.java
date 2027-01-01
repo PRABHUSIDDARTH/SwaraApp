@@ -71,7 +71,12 @@ public class ArtistAdapter extends ListAdapter<Artist, ArtistAdapter.ArtistViewH
 
         public void bind(Artist artist, OnArtistClickListener listener) {
             artistName.setText(artist.getName());
-            String detailsText = artist.getAlbumCount() + " albums • " + artist.getSongCount() + " songs";
+            int albums = artist.getAlbumCount();
+            int songs = artist.getSongCount();
+            android.content.res.Resources resources = itemView.getResources();
+            String detailsText = resources.getString(R.string.library_artist_counts,
+                    resources.getQuantityString(R.plurals.library_album_count, albums, albums),
+                    resources.getQuantityString(R.plurals.library_song_count, songs, songs));
             artistDetails.setText(detailsText);
 
             com.psthetech.swara.ui.theme.DesignTokens tokens =

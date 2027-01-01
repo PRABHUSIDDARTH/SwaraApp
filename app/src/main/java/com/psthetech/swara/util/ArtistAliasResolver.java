@@ -181,6 +181,12 @@ public final class ArtistAliasResolver {
         return out;
     }
 
+    /** Whether both give the same answers, so nothing built from one has to be rebuilt for the other. */
+    public boolean sameAs(@NonNull ArtistAliasResolver other) {
+        return merges.equals(other.merges) && displayByRoot.equals(other.displayByRoot)
+                && autoSnapshot.equals(other.autoSnapshot) && creditDisplay.equals(other.creditDisplay);
+    }
+
     /** Follows merges to the longest identity; cycles or runaway chains keep the original key. */
     @NonNull
     public String resolve(@NonNull String canonicalKey) {

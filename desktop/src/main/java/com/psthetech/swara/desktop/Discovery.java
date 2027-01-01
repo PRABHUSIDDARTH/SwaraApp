@@ -19,9 +19,9 @@ final class Discovery {
             for (int host = 1; host < 255; host++) {
                 String address = prefix + host;
                 probes.add(() -> {
-                    LanLibrary.Peer peer = LanLibrary.Peer.restore(saved, address);
+                    LanLibrary.Peer peer = LanLibrary.Peer.restore(saved, address).connectWithin(5000);
                     if (peer.list().isEmpty()) throw new IOException("Not this one.");
-                    return peer;
+                    return LanLibrary.Peer.restore(saved, address);
                 });
             }
         }

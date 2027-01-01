@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="https_audio_open">Play HTTPS audio</string>
+    <string name="https_audio_description">Paste a direct link to audio you can access. The stream opens in the player for this session.</string>
+    <string name="https_audio_url">Audio URL</string>
+    <string name="https_audio_title">Title (optional)</string>
+    <string name="https_audio_play">Play stream</string>
+    <string name="https_audio_default_title">Online audio</string>
+    <string name="https_audio_source">HTTPS stream</string>
+    <string name="https_audio_invalid">Enter a complete HTTPS link with a valid host and port.</string>
+    <string name="https_audio_https_required">Start the audio link with https://.</string>
+    <string name="https_audio_user_info">Remove the username or password from the link.</string>
+    <string name="https_audio_fragment">Remove the URL fragment, including the #.</string>
+    <string name="https_audio_service_unavailable">The player could not start. Try again.</string>
+    <string name="https_audio_playback_failed">Could not play the stream. Check that the link still works and opens audio directly.</string>
+</resources>

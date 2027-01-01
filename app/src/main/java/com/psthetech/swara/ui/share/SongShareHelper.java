@@ -40,6 +40,8 @@ public final class SongShareHelper {
     private static final String PKG_GMS = "com.google.android.gms";
     private static final String PKG_SAMSUNG_QUICK_SHARE = "com.samsung.android.app.sharelive";
 
+    private static final int MAX_SHARED_FILES = 100;
+
     private SongShareHelper() { }
 
     // ── Song file (Nearby / Quick Share) ─────────────────────────────────────────
@@ -94,6 +96,35 @@ public final class SongShareHelper {
             return;
         }
         Intent chooser = Intent.createChooser(send, activity.getString(R.string.share_nearby));
+        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        activity.startActivity(chooser);
+    }
+
+    /** Sends the audio files of a multi-selection. Capped so the intent stays deliverable. */
+    public static void shareSongFiles(@NonNull Activity activity, @NonNull List<Song> songs) {
+        java.util.LinkedHashSet<Long> ids = new java.util.LinkedHashSet<>();
+        for (Song song : songs) ids.add(song.getId());
+        java.util.ArrayList<Uri> uris = new java.util.ArrayList<>();
+        for (long id : ids) {
+            Uri uri = ArtworkRepository.getSongUri(id);
+            if (uri != null && uris.size() < MAX_SHARED_FILES) uris.add(uri);
+        }
+        if (uris.isEmpty()) {
+            Toast.makeText(activity, R.string.share_file_unavailable, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (ids.size() > MAX_SHARED_FILES) {
+            Toast.makeText(activity, activity.getString(R.string.share_songs_limit, MAX_SHARED_FILES),
+                    Toast.LENGTH_LONG).show();
+        }
+        Intent send = new Intent(Intent.ACTION_SEND_MULTIPLE);
+        send.setType("audio/*");
+        send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+        ClipData clip = ClipData.newRawUri("Swara songs", uris.get(0));
+        for (int i = 1; i < uris.size(); i++) clip.addItem(new ClipData.Item(uris.get(i)));
+        send.setClipData(clip);
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Intent chooser = Intent.createChooser(send, activity.getString(R.string.share));
         chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         activity.startActivity(chooser);
     }

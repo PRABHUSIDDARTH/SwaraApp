@@ -12,23 +12,30 @@ import com.psthetech.swara.data.db.entity.Playlist;
 import com.psthetech.swara.data.db.entity.PlaylistSong;
 import com.psthetech.swara.domain.model.Song;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * Repository for playlist CRUD and song management.
  *
  * Rules:
  *  - All reads that return LiveData are reactive (Room handles the bg thread).
- *  - All writes and blocking reads go through dbExecutor.
+ *  - Writes and blocking reads run off the main thread.
  *  - Results are posted back to the main thread via Handler.
  *  - NO allowMainThreadQueries.
  */
 public class PlaylistRepository {
 
+    private final AppDatabase db;
     private final PlaylistDao dao;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     public PlaylistRepository(AppDatabase db) {
+        this.db = db;
         this.dao = db.playlistDao();
     }
 
@@ -123,18 +130,8 @@ public class PlaylistRepository {
 
     // ===== Song management =====
 
-    /**
-     * Adds a song to a playlist. Uses getSongCount() (not getMaxPosition()+1) to determine the
-     * next position, which correctly handles the case where the playlist is empty
-     * (Room's SELECT MAX() on an empty set returns NULL → 0 in Java int, causing an off-by-one).
-     */
     public void addSongToPlaylist(long playlistId, Song song) {
-        SwaraApplication.getInstance().getDbExecutor().execute(() -> {
-            int nextPos = dao.getSongCount(playlistId); // 0-based: count is next free index
-            PlaylistSong ps = createPlaylistSongEntity(playlistId, song, nextPos);
-            dao.addSongToPlaylist(ps);
-            touchModifiedAt(playlistId);
-        });
+        addSongToPlaylistChecked(playlistId, "", song, null);
     }
 
     /**
@@ -144,90 +141,109 @@ public class PlaylistRepository {
     public void addSongToPlaylistChecked(long playlistId, String playlistName,
                                          Song song, AddSongCallback callback) {
         SwaraApplication.getInstance().getDbExecutor().execute(() -> {
-            boolean exists = dao.isSongInPlaylist(playlistId, song.getId());
-            if (exists) {
-                if (callback != null) {
-                    mainHandler.post(() -> callback.onDuplicate(playlistName));
-                }
-            } else {
-                int nextPos = dao.getSongCount(playlistId);
-                PlaylistSong ps = createPlaylistSongEntity(playlistId, song, nextPos);
-                dao.addSongToPlaylist(ps);
+            boolean added = db.runInTransaction(() -> {
+                if (dao.isSongInPlaylist(playlistId, song.getId())) return false;
+                PlaylistSong row = createPlaylistSongEntity(
+                        playlistId, song, dao.getNextSongPosition(playlistId));
+                dao.insertOccurrences(Collections.singletonList(row));
                 touchModifiedAt(playlistId);
-                if (callback != null) {
-                    mainHandler.post(() -> callback.onAdded(playlistName));
-                }
+                return true;
+            });
+            if (callback != null) {
+                mainHandler.post(() -> {
+                    if (added) callback.onAdded(playlistName);
+                    else callback.onDuplicate(playlistName);
+                });
             }
         });
     }
 
     /** Creates a new playlist and immediately adds the given song. */
     public void createPlaylistAndAddSong(String name, Song song, CreateCallback callback) {
+        createPlaylistWithSongs(name, Collections.singletonList(song), callback);
+    }
+
+    /**
+     * Creates a playlist holding the songs in order, dropping repeated tracks.
+     */
+    public void createPlaylistWithSongs(String name, List<Song> songs, CreateCallback callback) {
+        List<Song> snapshot = songs != null ? new ArrayList<>(songs) : Collections.emptyList();
         SwaraApplication.getInstance().getDbExecutor().execute(() -> {
-            long now = System.currentTimeMillis();
-            Playlist playlist = new Playlist(name, now, now);
-            long id = dao.createPlaylist(playlist);
-            // Add song at position 0
-            PlaylistSong ps = createPlaylistSongEntity(id, song, 0);
-            dao.addSongToPlaylist(ps);
-            dao.renamePlaylist(id, name, System.currentTimeMillis());
+            Set<Long> seen = new HashSet<>();
+            List<Song> uniqueSongs = new ArrayList<>();
+            for (Song song : snapshot) {
+                if (song != null && seen.add(song.getId())) uniqueSongs.add(song);
+            }
+            long id = insertPlaylist(name, uniqueSongs);
             if (callback != null) {
                 mainHandler.post(() -> callback.onCreated(id));
             }
         });
     }
 
-    /**
-     * Creates a playlist holding {@code songs} in the given order (duplicates dropped) in one
-     * background job, then reports the new id on the main thread.
-     */
-    public void createPlaylistWithSongs(String name, List<Song> songs, CreateCallback callback) {
-        final List<Song> snapshot = songs != null ? new java.util.ArrayList<>(songs)
-                : new java.util.ArrayList<>();
-        SwaraApplication.getInstance().getDbExecutor().execute(() -> {
+    /** Saves the selected tracks in order, including repeats. Call off the main thread. */
+    public long importPlaylistBlocking(String name, List<Song> songs) {
+        String title = Objects.requireNonNull(name).trim();
+        List<Song> snapshot = new ArrayList<>(songs);
+        if (title.isEmpty() || snapshot.isEmpty()) {
+            throw new IllegalArgumentException("An imported playlist needs a title and at least one track.");
+        }
+        return insertPlaylist(title, snapshot);
+    }
+
+    private long insertPlaylist(String name, List<Song> songs) {
+        return db.runInTransaction(() -> {
             long now = System.currentTimeMillis();
             long id = dao.createPlaylist(new Playlist(name, now, now));
-            java.util.Set<Long> seen = new java.util.HashSet<>();
-            List<PlaylistSong> rows = new java.util.ArrayList<>(snapshot.size());
-            int pos = 0;
-            for (Song song : snapshot) {
-                if (song != null && seen.add(song.getId())) {
-                    rows.add(createPlaylistSongEntity(id, song, pos++));
-                }
+            List<PlaylistSong> rows = new ArrayList<>(songs.size());
+            for (Song song : songs) {
+                rows.add(createPlaylistSongEntity(id, song, rows.size()));
             }
-            if (!rows.isEmpty()) dao.addSongsToPlaylist(rows);
-            if (callback != null) {
-                mainHandler.post(() -> callback.onCreated(id));
-            }
+            if (!rows.isEmpty()) dao.insertOccurrences(rows);
+            return id;
         });
+    }
+
+    public interface BulkAddCallback {
+        void onResult(int added, int skipped);
+        void onError();
     }
 
     /** Bulk-adds all songs, skipping duplicates, preserving order. */
     public void addSongsToPlaylist(long playlistId, List<Song> songs) {
-        if (songs == null || songs.isEmpty()) return;
+        addSongsToPlaylist(playlistId, songs, null);
+    }
+
+    public void addSongsToPlaylist(long playlistId, List<Song> songs, BulkAddCallback callback) {
+        if (songs == null || songs.isEmpty()) {
+            if (callback != null) mainHandler.post(() -> callback.onResult(0, 0));
+            return;
+        }
+        List<Song> snapshot = new ArrayList<>(songs);
         SwaraApplication.getInstance().getDbExecutor().execute(() -> {
-            List<Long> songIds = new java.util.ArrayList<>(songs.size());
-            for (Song song : songs) {
-                songIds.add(song.getId());
-            }
-
-            List<Long> existingIdsList = dao.getExistingSongIds(playlistId, songIds);
-            java.util.Set<Long> existingIds = new java.util.HashSet<>(existingIdsList);
-
-            int nextPos = dao.getSongCount(playlistId);
-            List<PlaylistSong> toInsert = new java.util.ArrayList<>();
-
-            for (Song song : songs) {
-                if (!existingIds.contains(song.getId())) {
-                    PlaylistSong ps = createPlaylistSongEntity(playlistId, song, nextPos++);
-                    toInsert.add(ps);
-                    existingIds.add(song.getId()); // In case the input list itself contains duplicates
-                }
-            }
-
-            if (!toInsert.isEmpty()) {
-                dao.addSongsToPlaylist(toInsert);
-                touchModifiedAt(playlistId);
+            try {
+                int added = db.runInTransaction(() -> {
+                    if (dao.getPlaylistById(playlistId) == null) {
+                        throw new IllegalStateException("Playlist no longer exists");
+                    }
+                    Set<Long> existingIds = new HashSet<>(dao.getExistingSongIds(playlistId));
+                    int nextPos = dao.getNextSongPosition(playlistId);
+                    List<PlaylistSong> toInsert = new ArrayList<>();
+                    for (Song song : snapshot) {
+                        if (existingIds.add(song.getId())) {
+                            toInsert.add(createPlaylistSongEntity(playlistId, song, nextPos++));
+                        }
+                    }
+                    if (!toInsert.isEmpty()) {
+                        dao.insertOccurrences(toInsert);
+                        touchModifiedAt(playlistId);
+                    }
+                    return toInsert.size();
+                });
+                if (callback != null) mainHandler.post(() -> callback.onResult(added, snapshot.size() - added));
+            } catch (RuntimeException failure) {
+                android.util.Log.w("PlaylistRepository", "Could not bulk-add songs", failure);
+                if (callback != null) mainHandler.post(callback::onError);
             }
         });
     }
@@ -242,11 +258,17 @@ public class PlaylistRepository {
                 albumId, duration);
     }
 
+    /** The peer protocol identifies tracks by recording ID. */
     public void removeSongFromPlaylist(long playlistId, long songId) {
         SwaraApplication.getInstance().getDbExecutor().execute(() -> {
-            dao.removeSongFromPlaylist(playlistId, songId);
-            touchModifiedAt(playlistId);
+            if (dao.removeFirstSongOccurrence(playlistId, songId) != 0) touchModifiedAt(playlistId);
         });
+    }
+
+    public void removeOccurrence(long playlistId, long occurrenceId) {
+        SwaraApplication.getInstance().getDbExecutor().execute(() -> db.runInTransaction(() -> {
+            if (dao.removeOccurrence(playlistId, occurrenceId) != 0) touchModifiedAt(playlistId);
+        }));
     }
 
     public void deleteSongFromAllPlaylists(long songId) {
@@ -254,9 +276,9 @@ public class PlaylistRepository {
                 dao.deleteSongFromAllPlaylists(songId));
     }
 
-    public void reorderSong(long playlistId, long songId, int newPosition) {
+    public void moveOccurrence(long playlistId, long occurrenceId, long targetOccurrenceId) {
         SwaraApplication.getInstance().getDbExecutor().execute(() ->
-                dao.updateSongPosition(playlistId, songId, newPosition));
+                dao.moveOccurrence(playlistId, occurrenceId, targetOccurrenceId));
     }
 
     /** Blocking read for building playback queues (must be called off main thread). */
@@ -272,10 +294,7 @@ public class PlaylistRepository {
     // ===== Internal helpers =====
 
     private void touchModifiedAt(long playlistId) {
-        Playlist p = dao.getPlaylistById(playlistId);
-        if (p != null) {
-            dao.renamePlaylist(playlistId, p.name, System.currentTimeMillis());
-        }
+        dao.updateModifiedAt(playlistId, System.currentTimeMillis());
     }
 
     // ===== Callbacks =====

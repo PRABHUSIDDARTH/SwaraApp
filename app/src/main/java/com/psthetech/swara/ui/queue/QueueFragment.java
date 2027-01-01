@@ -13,9 +13,13 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.psthetech.swara.R;
 import com.psthetech.swara.domain.model.Song;
 import com.psthetech.swara.ui.adapter.QueueAdapter;
+import com.psthetech.swara.ui.nowplaying.PlaybackSheetTheme;
+import com.psthetech.swara.ui.theme.MorphismThemeManager;
 import com.psthetech.swara.ui.viewmodel.PlaybackViewModel;
 
 /**
@@ -23,8 +27,7 @@ import com.psthetech.swara.ui.viewmodel.PlaybackViewModel;
  *
  * Features:
  *  - Tap a song to skip to it
- *  - Drag the handle on the right to reorder (persisted to ExoPlayer)
- *  - "Clear queue" button
+ *  - Hold the row actions button to drag, or tap it for queue actions
  */
 public class QueueFragment extends BottomSheetDialogFragment
         implements QueueAdapter.OnQueueItemClickListener,
@@ -33,7 +36,6 @@ public class QueueFragment extends BottomSheetDialogFragment
 
     private PlaybackViewModel playbackViewModel;
     private RecyclerView recyclerView;
-    private View btnClearQueue;
     private QueueAdapter queueAdapter;
     private ItemTouchHelper itemTouchHelper;
 
@@ -52,10 +54,11 @@ public class QueueFragment extends BottomSheetDialogFragment
         playbackViewModel = new ViewModelProvider(requireActivity()).get(PlaybackViewModel.class);
 
         recyclerView  = view.findViewById(R.id.recyclerView);
-        btnClearQueue = view.findViewById(R.id.btnClearQueue);
+        View clearUpcoming = view.findViewById(R.id.btnClearQueue);
+        View stopAndClear = view.findViewById(R.id.btnStopAndClear);
+        View empty = view.findViewById(R.id.queue_empty_state);
 
-        // Build adapter with all three callbacks wired to this fragment
-        queueAdapter = new QueueAdapter(this, this, this);
+        queueAdapter = new QueueAdapter(this, this, this, playbackViewModel::removeFromQueue);
         recyclerView.setLayoutManager(new LinearLayoutManager(getContext()));
         recyclerView.setAdapter(queueAdapter);
 
@@ -64,34 +67,50 @@ public class QueueFragment extends BottomSheetDialogFragment
         itemTouchHelper = new ItemTouchHelper(dragCallback);
         itemTouchHelper.attachToRecyclerView(recyclerView);
 
-        if (btnClearQueue != null) {
-            btnClearQueue.setOnClickListener(v -> playbackViewModel.clearQueue());
-        }
+        clearUpcoming.setOnClickListener(v -> playbackViewModel.clearUpcomingQueueItems());
+        stopAndClear.setOnClickListener(v -> MorphismThemeManager.createDialogBuilder(requireContext())
+                .setTitle(R.string.queue_stop_and_clear)
+                .setMessage(R.string.queue_stop_and_clear_confirmation)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.queue_stop_and_clear,
+                        (dialog, which) -> playbackViewModel.clearQueue())
+                .show());
 
-        // Apply design tokens to queue sheet
-        com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance()
-                .getDesignTokens().observe(getViewLifecycleOwner(), tokens -> {
-                    if (tokens == null || getView() == null) return;
-                    getView().setBackground(tokens.createSurfaceVariantDrawable(requireContext()));
-                    // Clear queue button
-                    if (btnClearQueue instanceof android.widget.TextView) {
-                        ((android.widget.TextView) btnClearQueue).setTextColor(tokens.getAccentColor());
-                    } else if (btnClearQueue instanceof android.widget.ImageView) {
-                        ((android.widget.ImageView) btnClearQueue).setColorFilter(tokens.getAccentColor());
-                    }
-                });
+        PlaybackSheetTheme.observe(this, tokens -> {
+            PlaybackSheetTheme.text(view, tokens.getDialogTextColor(), R.id.queue_heading);
+            PlaybackSheetTheme.buttons(view, tokens, R.id.btnClearQueue, R.id.btnStopAndClear);
+            PlaybackSheetTheme.text(view, tokens.getDialogSecondaryTextColor(), R.id.queue_empty_state);
+            view.findViewById(R.id.queue_drag_handle).setBackgroundColor(tokens.getTextTertiaryColor());
+            queueAdapter.notifyItemRangeChanged(0, queueAdapter.getItemCount());
+        });
 
+        Runnable syncActions = () -> {
+            boolean hasItems = queueAdapter.getItemCount() > 0;
+            empty.setVisibility(hasItems ? View.GONE : View.VISIBLE);
+            recyclerView.setVisibility(hasItems ? View.VISIBLE : View.GONE);
+            clearUpcoming.setEnabled(hasItems && playbackViewModel.hasUpcomingQueueItems());
+            stopAndClear.setEnabled(hasItems);
+        };
         playbackViewModel.getQueue().observe(getViewLifecycleOwner(), songs -> {
-            if (songs != null) {
-                queueAdapter.submitList(songs);
-            }
+            queueAdapter.submitList(songs);
+            syncActions.run();
         });
 
-        playbackViewModel.getCurrentSong().observe(getViewLifecycleOwner(), song -> {
-            if (song != null) {
-                queueAdapter.setCurrentPlayingSongId(song.getId());
-            }
+        playbackViewModel.getCurrentQueueIndex().observe(getViewLifecycleOwner(), index -> {
+            queueAdapter.setCurrentPlayingPosition(index == null ? RecyclerView.NO_POSITION : index);
+            syncActions.run();
         });
+        playbackViewModel.getShuffleMode().observe(getViewLifecycleOwner(), value -> syncActions.run());
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        if (getDialog() instanceof BottomSheetDialog) {
+            BottomSheetBehavior<?> behavior = ((BottomSheetDialog) getDialog()).getBehavior();
+            behavior.setSkipCollapsed(true);
+            behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+        }
     }
 
     // ===== OnQueueItemClickListener =====

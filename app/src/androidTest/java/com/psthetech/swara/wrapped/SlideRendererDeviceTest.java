@@ -43,9 +43,12 @@ public class SlideRendererDeviceTest {
             moods.put(id, new double[]{0.2 + 0.12 * i, 0.3 + 0.1 * i});
             i++;
         }
+        rows.add(new DailyRow(20260118, 1, 1_200_000L, 3, 1, 0, 0, 0));
+        rows.add(new DailyRow(20260421, 2, 4_500_000L, 3, 1, 0, 0, 0));
+        rows.add(new DailyRow(20260814, 3, 2_700_000L, 3, 1, 0, 0, 0));
         List<HourlyRow> hourly = Arrays.asList(new HourlyRow(20261001, 23, 9_000_000), new HourlyRow(20261002, 22, 6_000_000),
                 new HourlyRow(20261003, 9, 2_000_000));
-        return WrappedStatsEngine.compute(Period.month(2026, 10), rows, new ArrayList<>(), hourly, songs, moods);
+        return WrappedStatsEngine.compute(Period.year(2026), rows, new ArrayList<>(), hourly, songs, moods);
     }
 
     @Test

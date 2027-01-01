@@ -81,10 +81,19 @@ public class SleepTimerManager {
 
     /** Start a fixed-duration countdown (minutes). */
     public void startTimer(int minutes, @Nullable OnTimerFinishedListener listener) {
+        startCountdown((long) minutes * 60_000, listener);
+    }
+
+    public void extendTimer(int minutes) {
+        Long remaining = remainingMs.getValue();
+        if (!isActive() || sleepAfterSong || remaining == null || remaining <= 0 || minutes <= 0) return;
+        startCountdown(remaining + (long) minutes * 60_000, listener);
+    }
+
+    private void startCountdown(long durationMs, @Nullable OnTimerFinishedListener listener) {
         cancelTimer();
         this.listener = listener;
         this.sleepAfterSong = false;
-        long durationMs = (long) minutes * 60 * 1000;
 
         countDownTimer = new CountDownTimer(durationMs, 1000L) {
             @Override

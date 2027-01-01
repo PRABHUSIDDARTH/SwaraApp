@@ -42,30 +42,27 @@ public class PlaylistViewModel extends AndroidViewModel {
 
     // ===== Song list for a specific playlist =====
 
-    /**
-     * Returns LiveData<List<Song>> for a playlist, converting PlaylistSong rows to Song objects.
-     * The list is ordered by position (ascending).
-     */
+    /** A playlist row carries its own identity while playback still uses the recording ID. */
+    public static final class PlaylistTrack extends Song {
+        public final long occurrenceId;
+
+        private PlaylistTrack(PlaylistSong item, Song canonical) {
+            super(item.songId, item.title, item.artist, item.album,
+                    item.albumId != 0 ? item.albumId : (canonical != null ? canonical.getAlbumId() : 0),
+                    item.duration > 0 ? item.duration : (canonical != null ? canonical.getDuration() : 0),
+                    item.position, canonical != null ? canonical.getYear() : 0, 0);
+            occurrenceId = item.occurrenceId;
+        }
+    }
+
+    /** Playlist rows in playback order, including separate occurrences of a recording. */
     public LiveData<List<Song>> getSongsForPlaylist(long playlistId) {
-        LiveData<List<PlaylistSong>> liveEntries = repository.getPlaylistSongsLive(playlistId);
-        return Transformations.map(liveEntries, list -> {
+        return Transformations.map(repository.getPlaylistSongsLive(playlistId), entries -> {
             List<Song> songs = new ArrayList<>();
-            if (list != null) {
-                for (PlaylistSong item : list) {
+            if (entries != null) {
+                for (PlaylistSong item : entries) {
                     Song canonical = com.psthetech.swara.data.repository.MusicRepository.getCanonicalSong(item.songId);
-                    long dur = item.duration > 0 ? item.duration : (canonical != null ? canonical.getDuration() : 0);
-                    long albumId = item.albumId != 0 ? item.albumId : (canonical != null ? canonical.getAlbumId() : 0);
-                    songs.add(new Song(
-                            item.songId,
-                            item.title,
-                            item.artist,
-                            item.album,
-                            albumId,
-                            dur,
-                            item.position,
-                            canonical != null ? canonical.getYear() : 0,
-                            0
-                    ));
+                    songs.add(new PlaylistTrack(item, canonical));
                 }
             }
             return songs;
@@ -161,7 +158,7 @@ public class PlaylistViewModel extends AndroidViewModel {
 
     // ===== Song management =====
 
-    /** Adds a song to a playlist (no duplicate check — use addSongToPlaylistChecked for UI). */
+    /** Adds a new recording to a playlist if it is absent. */
     public void addSongToPlaylist(long playlistId, Song song) {
         artworkStore.invalidateCollage(playlistId);
         repository.addSongToPlaylist(playlistId, song);
@@ -201,20 +198,37 @@ public class PlaylistViewModel extends AndroidViewModel {
 
     /** Bulk-adds songs to a playlist, skipping duplicates. */
     public void addSongsToPlaylist(long playlistId, List<Song> songs) {
+        addSongsToPlaylist(playlistId, songs, null);
+    }
+
+    public void addSongsToPlaylist(long playlistId, List<Song> songs,
+                                   PlaylistRepository.BulkAddCallback callback) {
+        repository.addSongsToPlaylist(playlistId, songs, new PlaylistRepository.BulkAddCallback() {
+            @Override
+            public void onResult(int added, int skipped) {
+                if (added > 0) {
+                    artworkStore.invalidateCollage(playlistId);
+                    com.psthetech.swara.util.ArtworkHelper.notifyArtworkChanged(getApplication());
+                }
+                if (callback != null) callback.onResult(added, skipped);
+            }
+
+            @Override
+            public void onError() {
+                if (callback != null) callback.onError();
+            }
+        });
+    }
+
+    public void removeOccurrence(long playlistId, long occurrenceId) {
         artworkStore.invalidateCollage(playlistId);
-        repository.addSongsToPlaylist(playlistId, songs);
+        repository.removeOccurrence(playlistId, occurrenceId);
         com.psthetech.swara.util.ArtworkHelper.notifyArtworkChanged(getApplication());
     }
 
-    public void removeSongFromPlaylist(long playlistId, long songId) {
+    public void moveOccurrence(long playlistId, long occurrenceId, long targetOccurrenceId) {
         artworkStore.invalidateCollage(playlistId);
-        repository.removeSongFromPlaylist(playlistId, songId);
-        com.psthetech.swara.util.ArtworkHelper.notifyArtworkChanged(getApplication());
-    }
-
-    public void reorderSong(long playlistId, long songId, int newPosition) {
-        artworkStore.invalidateCollage(playlistId);
-        repository.reorderSong(playlistId, songId, newPosition);
+        repository.moveOccurrence(playlistId, occurrenceId, targetOccurrenceId);
         com.psthetech.swara.util.ArtworkHelper.notifyArtworkChanged(getApplication());
     }
 

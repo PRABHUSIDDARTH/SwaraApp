@@ -1,12 +1,13 @@
 package com.psthetech.swara.ui.playlists;
 
-import android.app.AlertDialog;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.PopupMenu;
+import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -38,7 +39,7 @@ public class PlaylistsFragment extends Fragment implements PlaylistAdapter.OnPla
     private PlaybackViewModel playbackViewModel;
     private RecyclerView recyclerView;
     private View layoutEmpty;
-    private View btnNewPlaylist;
+    private ImageView btnNewPlaylist;
     private PlaylistAdapter playlistAdapter;
 
     // Snapshot of current playlists (needed for menu operations)
@@ -71,31 +72,34 @@ public class PlaylistsFragment extends Fragment implements PlaylistAdapter.OnPla
         if (btnNewPlaylist != null) {
             btnNewPlaylist.setOnClickListener(v -> showCreatePlaylistDialog());
         }
+        ImageView importButton = view.findViewById(R.id.btnImportPlaylist);
+        View.OnClickListener openImport = v ->
+                Navigation.findNavController(v).navigate(R.id.action_playlists_to_import);
+        importButton.setOnClickListener(openImport);
+        view.findViewById(R.id.playlist_empty_create).setOnClickListener(v -> showCreatePlaylistDialog());
+        view.findViewById(R.id.playlist_empty_import).setOnClickListener(openImport);
 
         // Observe design tokens for live theme updates
         com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance()
                 .getDesignTokens().observe(getViewLifecycleOwner(), tokens -> {
                     if (tokens == null || getView() == null) return;
                     getView().setBackground(tokens.createAmbientDrawable());
-                    // Empty state
-                    android.widget.TextView tvEmptyTitle =
-                            getView().findViewById(R.id.tvEmptyTitle);
-                    if (tvEmptyTitle != null) tvEmptyTitle.setTextColor(tokens.getTextPrimaryColor());
-                    android.widget.TextView tvEmptySubtitle =
-                            getView().findViewById(R.id.tvEmptySubtitle);
-                    if (tvEmptySubtitle != null) tvEmptySubtitle.setTextColor(tokens.getTextSecondaryColor());
-                    // New playlist button
-                    if (btnNewPlaylist instanceof android.widget.TextView) {
-                        ((android.widget.TextView) btnNewPlaylist).setTextColor(tokens.getButtonTextColor());
-                    }
+                    TextView title = view.findViewById(R.id.tvPlaylistsTitle);
+                    title.setTextColor(tokens.getTextPrimaryColor());
+                    TextView emptyTitle = view.findViewById(R.id.tvEmptyTitle);
+                    emptyTitle.setTextColor(tokens.getTextPrimaryColor());
+                    TextView emptySubtitle = view.findViewById(R.id.tvEmptySubtitle);
+                    emptySubtitle.setTextColor(tokens.getTextSecondaryColor());
+                    ImageView emptyIcon = view.findViewById(R.id.ivEmptyIcon);
+                    emptyIcon.setColorFilter(tokens.getTextSecondaryColor());
+                    importButton.setColorFilter(tokens.getIconSecondaryColor());
                     if (btnNewPlaylist != null) {
-                        android.graphics.drawable.GradientDrawable bg =
-                                new android.graphics.drawable.GradientDrawable();
-                        bg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
-                        bg.setColor(tokens.getAccentColor());
-                        float dp = getResources().getDisplayMetrics().density;
-                        bg.setCornerRadius(tokens.getCornerRadiusDp() * dp);
-                        btnNewPlaylist.setBackground(bg);
+                        GradientDrawable background = new GradientDrawable();
+                        background.setColor(tokens.getAccentColor());
+                        float density = getResources().getDisplayMetrics().density;
+                        background.setCornerRadius(tokens.getCornerRadiusDp() * density);
+                        btnNewPlaylist.setBackground(background);
+                        btnNewPlaylist.setColorFilter(tokens.getButtonTextColor());
                     }
                     if (playlistAdapter != null) playlistAdapter.notifyDataSetChanged();
                 });

@@ -7,7 +7,7 @@
     <com.psthetech.swara.ui.widget.AppleScrubberView
         android:id="@+id/scrubber"
         android:layout_width="match_parent"
-        android:layout_height="32dp"
+        android:layout_height="@dimen/btn_min_touch_target"
         android:contentDescription="@string/cd_seek_bar" />
 
     <LinearLayout

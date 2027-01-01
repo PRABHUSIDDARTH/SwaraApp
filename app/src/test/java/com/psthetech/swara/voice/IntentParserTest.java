@@ -16,6 +16,30 @@ public class IntentParserTest {
         assertEquals(in, atA, v.isArtistThenAlbum());
     }
 
+    @Test public void tanglishAndHinglishCommands() {
+        check("vaathi coming podu", Type.PLAY_ANY, "vaathi coming", false);
+        check("Hey Swara, vaathi coming paatu podunga", Type.PLAY_ANY, "vaathi coming", false);
+        check("kesariya gaana bajao", Type.PLAY_ANY, "kesariya", false);
+        check("anirudh songs podu", Type.PLAY_ARTIST, "anirudh", true);
+        check("anirudh oda paatu podu", Type.PLAY_ARTIST, "anirudh", true);
+        check("anirudhoda paatu", Type.PLAY_ARTIST, "anirudh", true);
+        check("arijit singh ke gaane chalao", Type.PLAY_ARTIST, "arijit singh", true);
+        check("sid sriram patalu pettu", Type.PLAY_ARTIST, "sid sriram", true);
+        check("jailer padam paatu podu", Type.PLAY_ALBUM, "jailer", false);
+        check("brahmastra film ke gaane sunao", Type.PLAY_ALBUM, "brahmastra", false);
+        check("paatu niruthu", Type.PAUSE, "", false);
+        check("gaana band karo", Type.PAUSE, "", false);
+        check("adutha paatu podu", Type.NEXT, "", false);
+        check("agla gaana", Type.NEXT, "", false);
+        check("pichla gaana bajao", Type.PREVIOUS, "", false);
+        check("gaana bajao", Type.RESUME, "", false);
+    }
+
+    @Test public void englishTitlesContainingThoseWordsStayIntact() {
+        check("play adra podu", Type.PLAY_ANY, "adra podu", false);
+        check("play kadhal paatu", Type.PLAY_ANY, "kadhal paatu", false);
+    }
+
     @Test public void commandTable() {
         check("Hey Swara, play Kaavaalaa.", Type.PLAY_ANY, "kaavaalaa", false);
         check("Hey Svara, play कजरा रे", Type.PLAY_ANY, "कजरा रे", false);

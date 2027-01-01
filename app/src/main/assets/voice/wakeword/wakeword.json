@@ -1,0 +1,10 @@
+{
+  "threshold": 0.7637573480606079,
+  "consecutive_hops": 2,
+  "refractory_ms": 2000,
+  "window": 24000,
+  "hop": 1280,
+  "detection_rate": 0.9673659673659674,
+  "false_triggers_per_hour": 0.6659229578362627,
+  "negative_hours": 19.52217895833333
+}

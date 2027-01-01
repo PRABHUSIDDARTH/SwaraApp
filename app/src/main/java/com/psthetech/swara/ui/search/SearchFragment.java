@@ -6,11 +6,16 @@ import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.widget.ImageButton;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.Navigation;
@@ -39,7 +44,9 @@ public class SearchFragment extends Fragment implements SearchResultsAdapter.Lis
     private RecyclerView recyclerView;
     private View layoutPrompt;
     private TextView tvNoResults;
-    private View progressBar;
+    private ProgressBar progressBar;
+    private View searchFailure;
+    private TextView searchFailureMessage;
 
     private SearchResultsAdapter searchAdapter;
 
@@ -71,11 +78,20 @@ public class SearchFragment extends Fragment implements SearchResultsAdapter.Lis
         layoutPrompt = view.findViewById(R.id.layoutPrompt);
         tvNoResults  = view.findViewById(R.id.tvNoResults);
         progressBar  = view.findViewById(R.id.progressBar);
+        searchFailure = view.findViewById(R.id.search_failure);
+        searchFailureMessage = view.findViewById(R.id.search_failure_message);
+        view.findViewById(R.id.search_retry).setOnClickListener(v ->
+                searchViewModel.searchNow(etSearch.getText().toString()));
+        ImageButton mic = view.findViewById(R.id.search_voice);
 
         searchAdapter = new SearchResultsAdapter(this);
         searchAdapter.setPlaylistArtworkStore(playlistViewModel.getPlaylistArtworkStore());
         recyclerView.setLayoutManager(new LinearLayoutManager(getContext()));
         recyclerView.setAdapter(searchAdapter);
+        com.psthetech.swara.ui.selection.SongSelection selection =
+                new com.psthetech.swara.ui.selection.SongSelection(this,
+                        searchAdapter::songs, searchAdapter::notifyDataSetChanged);
+        searchAdapter.setSelection(selection);
 
         // Keep the user-ordered library list warm for building the search queue
         libraryViewModel = new ViewModelProvider(requireActivity())
@@ -91,29 +107,31 @@ public class SearchFragment extends Fragment implements SearchResultsAdapter.Lis
             searchAdapter.setCurrentPlayingSongId(currentId);
         });
 
-        // --- Text watcher — debounce is inside SearchViewModel ---
-        if (etSearch != null) {
-            etSearch.addTextChangedListener(new TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-                @Override public void afterTextChanged(Editable s) {}
+        etSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void afterTextChanged(Editable s) {}
 
-                @Override
-                public void onTextChanged(CharSequence s, int start, int before, int count) {
-                    searchViewModel.search(s.toString());
-                }
-            });
-        }
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                selection.finish();
+                searchViewModel.search(s.toString());
+            }
+        });
+        etSearch.setOnEditorActionListener((input, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+            searchViewModel.searchNow(input.getText().toString());
+            WindowInsetsControllerCompat insets = ViewCompat.getWindowInsetsController(input);
+            if (insets != null) insets.hide(WindowInsetsCompat.Type.ime());
+            return true;
+        });
 
-        // Mic in the search field's end slot: tap-to-talk voice commands.
         com.psthetech.swara.ui.voice.VoiceUiCoordinator voice =
                 com.psthetech.swara.ui.voice.VoiceUiCoordinator.from(this);
-        if (voice == null) {
-            tilSearch.setEndIconVisible(false);
-        } else {
-            tilSearch.setEndIconOnClickListener(v -> voice.onMicTapped());
-            tilSearch.setEndIconOnLongClickListener(v -> voice.onMicLongPressed());
+        if (voice != null) {
+            mic.setOnClickListener(v -> voice.onMicTapped());
+            mic.setOnLongClickListener(v -> voice.onMicLongPressed());
             voice.micVisible().observe(getViewLifecycleOwner(), visible ->
-                    tilSearch.setEndIconVisible(Boolean.TRUE.equals(visible)));
+                    mic.setVisibility(Boolean.TRUE.equals(visible) ? View.VISIBLE : View.GONE));
         }
 
         com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance()
@@ -122,8 +140,8 @@ public class SearchFragment extends Fragment implements SearchResultsAdapter.Lis
                     view.setBackgroundColor(tokens.getBackgroundColor());
                     com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance()
                             .applyToSearchInput(tilSearch, etSearch, tokens);
-
-
+                    mic.setColorFilter(tokens.getIconPrimaryColor());
+                    searchFailureMessage.setTextColor(tokens.getTextSecondaryColor());
 
                     if (layoutPrompt != null) {
                         TextView promptTitle = layoutPrompt.findViewById(R.id.tvPromptTitle);
@@ -134,61 +152,25 @@ public class SearchFragment extends Fragment implements SearchResultsAdapter.Lis
                         if (promptIcon != null) promptIcon.setColorFilter(tokens.getTextTertiaryColor());
                     }
                     if (tvNoResults != null) tvNoResults.setTextColor(tokens.getTextSecondaryColor());
-                    if (progressBar != null && progressBar instanceof ProgressBar) {
-                        ((ProgressBar) progressBar).setIndeterminateTintList(
-                                android.content.res.ColorStateList.valueOf(tokens.getAccentColor()));
-                    }
+                    progressBar.setIndeterminateTintList(
+                            android.content.res.ColorStateList.valueOf(tokens.getReadableAccentColor()));
                     searchAdapter.notifyDataSetChanged();
                 });
 
-        observeData();
+        searchViewModel.getState().observe(getViewLifecycleOwner(), this::render);
     }
 
-    private void observeData() {
-        // Loading spinner
-        searchViewModel.getIsSearching().observe(getViewLifecycleOwner(), searching -> {
-            if (progressBar != null) {
-                progressBar.setVisibility(Boolean.TRUE.equals(searching) ? View.VISIBLE : View.GONE);
-            }
-        });
-
-        // Results
-        searchViewModel.getSearchResults().observe(getViewLifecycleOwner(), results -> {
-            String query = etSearch != null ? etSearch.getText().toString().trim() : "";
-
-            if (query.isEmpty()) {
-                showPrompt();
-                return;
-            }
-
-            if (results == null || results.isEmpty()) {
-                showNoResults(query);
-            } else {
-                showResults(results);
-            }
-        });
-    }
-
-    private void showPrompt() {
-        if (layoutPrompt != null) layoutPrompt.setVisibility(View.VISIBLE);
-        if (tvNoResults != null) tvNoResults.setVisibility(View.GONE);
-        recyclerView.setVisibility(View.GONE);
-    }
-
-    private void showNoResults(String query) {
-        if (layoutPrompt != null) layoutPrompt.setVisibility(View.GONE);
-        if (tvNoResults != null) {
-            tvNoResults.setText(getString(R.string.search_no_results, query));
-            tvNoResults.setVisibility(View.VISIBLE);
-        }
-        recyclerView.setVisibility(View.GONE);
-    }
-
-    private void showResults(com.psthetech.swara.domain.model.SearchResults results) {
-        if (layoutPrompt != null) layoutPrompt.setVisibility(View.GONE);
-        if (tvNoResults != null) tvNoResults.setVisibility(View.GONE);
-        recyclerView.setVisibility(View.VISIBLE);
-        searchAdapter.submitResults(results);
+    private void render(SearchViewModel.State state) {
+        boolean hasResults = !state.results.isEmpty();
+        boolean empty = !state.query.isEmpty() && !state.loading && !state.failed && !hasResults;
+        layoutPrompt.setVisibility(state.query.isEmpty() ? View.VISIBLE : View.GONE);
+        progressBar.setVisibility(state.loading ? View.VISIBLE : View.GONE);
+        searchFailure.setVisibility(state.failed ? View.VISIBLE : View.GONE);
+        searchFailureMessage.setText(hasResults ? R.string.library_search_partial : R.string.library_search_failed);
+        tvNoResults.setVisibility(empty ? View.VISIBLE : View.GONE);
+        if (empty) tvNoResults.setText(getString(R.string.search_no_results, state.query));
+        recyclerView.setVisibility(hasResults ? View.VISIBLE : View.GONE);
+        searchAdapter.submitResults(state.results);
     }
 
     // ===== SearchResultsAdapter.Listener =====

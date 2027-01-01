@@ -6,25 +6,29 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <!-- Fragment container — takes all space except bottom nav + mini-player -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+    <include layout="@layout/view_music_access" />
+
     <androidx.fragment.app.FragmentContainerView
         android:id="@+id/nav_host_fragment"
         android:name="androidx.navigation.fragment.NavHostFragment"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:paddingBottom="16dp"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         app:defaultNavHost="true"
-        app:navGraph="@navigation/nav_graph"
-        app:layout_behavior="@string/appbar_scrolling_view_behavior" />
+        app:navGraph="@navigation/nav_graph" />
 
     <!-- Mini-player — sits above bottom navigation -->
     <FrameLayout
         android:id="@+id/mini_player_container"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
         android:layout_marginHorizontal="12dp"
-        android:layout_marginBottom="90dp"
+        android:layout_marginBottom="6dp"
         android:visibility="gone"
         android:elevation="@dimen/elevation_2" />
 
@@ -35,9 +39,10 @@
         android:layout_height="@dimen/bottom_nav_height"
         android:layout_marginHorizontal="16dp"
         android:layout_marginBottom="12dp"
-        android:layout_gravity="bottom"
         app:menu="@menu/menu_bottom_nav"
-        app:labelVisibilityMode="unlabeled"
+        app:labelVisibilityMode="selected"
         android:elevation="@dimen/elevation_2" />
+
+    </LinearLayout>
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

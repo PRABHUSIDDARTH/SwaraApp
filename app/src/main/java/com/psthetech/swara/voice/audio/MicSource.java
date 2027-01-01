@@ -17,7 +17,8 @@ public final class MicSource {
     public interface Listener {
         /**
          * Runs on the "swara-mic" reader thread. Must be cheap: hand real work off to another
-         * thread, or capture falls behind.
+         * thread, or capture falls behind. The array is reused for the next frame: copy what
+         * must outlive the call.
          */
         void onFrame(float[] frame1280);
 
@@ -134,6 +135,7 @@ public final class MicSource {
     private void readLoop(Session s, Listener listener) {
         AudioRecord rec = s.record;
         short[] shorts = new short[FRAME];
+        float[] frame = new float[FRAME];
         try {
             while (s.active) {
                 int filled = 0;
@@ -147,7 +149,6 @@ public final class MicSource {
                     filled += n;
                 }
                 if (!s.active) return;
-                float[] frame = new float[FRAME];
                 for (int i = 0; i < FRAME; i++) frame[i] = shorts[i] / 32768f;
                 listener.onFrame(frame);
             }
@@ -165,6 +166,18 @@ public final class MicSource {
                     s.release();
                 }
             }
+        }
+    }
+
+    /** Identifies this recording among those the system lists, or 0 when not recording. */
+    public int audioSessionId() {
+        Session s;
+        synchronized (lock) {
+            s = current;
+        }
+        if (s == null) return 0;
+        synchronized (s) {
+            return s.record == null ? 0 : s.record.getAudioSessionId();
         }
     }
 
