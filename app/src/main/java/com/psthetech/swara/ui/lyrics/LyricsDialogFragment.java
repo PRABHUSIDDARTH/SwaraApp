@@ -103,6 +103,7 @@ public final class LyricsDialogFragment extends BottomSheetDialogFragment {
     private View later;
     private View choose;
     private TextView remove;
+    private View restorePrevious;
     private View lookup;
     private TextView lyricsSource;
     private View jumpToLine;
@@ -177,6 +178,7 @@ public final class LyricsDialogFragment extends BottomSheetDialogFragment {
         later = view.findViewById(R.id.lyrics_later);
         choose = view.findViewById(R.id.lyrics_choose_file);
         remove = view.findViewById(R.id.lyrics_remove_file);
+        restorePrevious = view.findViewById(R.id.lyrics_restore_previous);
         lookup = view.findViewById(R.id.lyrics_lookup);
         lyricsSource = view.findViewById(R.id.lyrics_source);
         jumpToLine = view.findViewById(R.id.lyrics_jump);
@@ -222,6 +224,7 @@ public final class LyricsDialogFragment extends BottomSheetDialogFragment {
             IO.execute(() -> destination.remove(key, removed));
             load(playback.getCurrentSong().getValue());
         });
+        restorePrevious.setOnClickListener(button -> confirmRestorePrevious());
         lookup.setOnClickListener(button -> confirmLookup());
         earlier.setOnClickListener(button -> setAdjustment(adjustment - STEP_MS));
         later.setOnClickListener(button -> setAdjustment(adjustment + STEP_MS));
@@ -556,11 +559,13 @@ public final class LyricsDialogFragment extends BottomSheetDialogFragment {
     private void saveLyricsNow(String key, String text, boolean pasted) {
         int request = ++operation;
         LyricsStore destination = store;
+        String previous = lyrics == null || !lyrics.hasText() ? null : serializeLyrics(lyrics);
         loading = true;
         updateLookupButton();
         message.setText(R.string.lyrics_loading);
         IO.execute(() -> {
             try {
+                if (previous != null) destination.savePrevious(key, previous);
                 LyricsStore.Result result;
                 if (pasted) {
                     result = new LyricsStore.Result(destination.importText(key, text), LyricsStore.Origin.FILE);
@@ -579,6 +584,49 @@ public final class LyricsDialogFragment extends BottomSheetDialogFragment {
                 });
             }
         });
+    }
+
+    private static String serializeLyrics(Lyrics value) {
+        StringBuilder text = new StringBuilder();
+        if (value.timed) {
+            text.append("[offset:").append(value.fileOffsetMs).append("]\n");
+            for (Lyrics.Line line : value.lines) {
+                long ms = Math.max(0, line.timeMs);
+                text.append(String.format(java.util.Locale.ROOT, "[%02d:%02d.%02d]",
+                        ms / 60_000, (ms / 1_000) % 60, (ms % 1_000) / 10));
+                text.append(line.text).append('\n');
+            }
+        } else {
+            for (Lyrics.Line line : value.lines) text.append(line.text).append('\n');
+        }
+        return text.toString();
+    }
+
+    private void confirmRestorePrevious() {
+        String key = trackKey;
+        if (key == null || !store.hasPrevious(key)) return;
+        MorphismThemeManager.createDialogBuilder(requireContext())
+                .setTitle(R.string.lyrics_restore_previous)
+                .setMessage(R.string.lyrics_restore_previous_confirm)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.lyrics_restore, (dialog, which) -> {
+                    LyricsStore destination = store;
+                    IO.execute(() -> {
+                        try {
+                            Lyrics restored = destination.restorePrevious(key);
+                            MAIN.post(() -> {
+                                if (!key.equals(trackKey) || getView() == null) return;
+                                showResult(new LyricsStore.Result(restored, LyricsStore.Origin.FILE));
+                            });
+                        } catch (IOException error) {
+                            MAIN.post(() -> {
+                                if (key.equals(trackKey) && getView() != null) {
+                                    Toast.makeText(requireContext(), R.string.lyrics_save_error, Toast.LENGTH_LONG).show();
+                                }
+                            });
+                        }
+                    });
+                }).show();
     }
 
     private void showLookupStatus(int request, int text) {
@@ -631,6 +679,7 @@ public final class LyricsDialogFragment extends BottomSheetDialogFragment {
         remove.setVisibility(removable ? View.VISIBLE : View.GONE);
         remove.setText(origin == LyricsStore.Origin.LRCLIB
                 ? R.string.lyrics_remove_lookup : R.string.lyrics_remove_file);
+        restorePrevious.setVisibility(trackKey != null && store.hasPrevious(trackKey) ? View.VISIBLE : View.GONE);
         updateLookupButton();
         timingControls.setVisibility(hasLyrics && lyrics.timed ? View.VISIBLE : View.GONE);
         updateAdjustmentLabel();

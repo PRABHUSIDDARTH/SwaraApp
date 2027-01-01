@@ -55,6 +55,24 @@ final class LyricsStore {
         preferences.edit().putBoolean("prefer_lookup_" + key, true).apply();
     }
 
+    void savePrevious(String key, String text) throws IOException {
+        save(previousFile(key), text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    boolean hasPrevious(String key) {
+        return previousFile(key).getBaseFile().isFile();
+    }
+
+    Lyrics restorePrevious(String key) throws IOException {
+        String previous;
+        try (InputStream in = previousFile(key).openRead()) {
+            previous = new String(readBytes(in, MAX_TEXT_BYTES), StandardCharsets.UTF_8);
+        }
+        Lyrics restored = saveLocal(key, previous.getBytes(StandardCharsets.UTF_8));
+        previousFile(key).delete();
+        return restored;
+    }
+
     private Lyrics saveLocal(String key, byte[] bytes) throws IOException {
         Lyrics lyrics = save(file(key), bytes);
         preferences.edit().remove("prefer_lookup_" + key).apply();
@@ -121,6 +139,10 @@ final class LyricsStore {
 
     private AtomicFile file(String key) {
         return new AtomicFile(new File(new File(context.getFilesDir(), "lyrics"), key + ".lrc"));
+    }
+
+    private AtomicFile previousFile(String key) {
+        return new AtomicFile(new File(new File(context.getFilesDir(), "lyrics"), key + "-previous.lrc"));
     }
 
     static byte[] readBytes(InputStream in, int limit) throws IOException {

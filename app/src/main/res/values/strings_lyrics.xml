@@ -5,6 +5,9 @@
     <string name="lyrics_current_preview">Current lyrics</string>
     <string name="lyrics_replacement_preview">Proposed lyrics</string>
     <string name="lyrics_replace">Replace</string>
+    <string name="lyrics_restore_previous">Restore previous</string>
+    <string name="lyrics_restore_previous_confirm">Replace the current lyrics with the version saved before the last change?</string>
+    <string name="lyrics_restore">Restore</string>
     <string name="lyrics_title">Lyrics</string>
     <string name="lyrics_choose_file">Choose file</string>
     <string name="lyrics_add">Add lyrics</string>
