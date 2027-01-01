@@ -22,6 +22,14 @@ public class LibraryVoiceMatcherTest {
         return LibraryVoiceMatcher.match(new VoiceIntent(t, q), INDEX);
     }
 
+    @Test public void artistNicknamesResolve() {
+        for (String said : new String[] {"arr", "a r r", "isai puyal"}) {
+            MatchResult r = match(VoiceIntent.Type.PLAY_ARTIST, said);
+            assertEquals(said, MatchKind.ARTIST, r.ranked.get(0).kind);
+            assertTrue(said, r.ranked.get(0).display.startsWith("A.R."));
+        }
+    }
+
     @Test public void kaavaalaaFoundFromMisspelling() {
         MatchResult r = match(VoiceIntent.Type.PLAY_ANY, "kavalaa");
         assertEquals(Confidence.HIGH, r.confidence);

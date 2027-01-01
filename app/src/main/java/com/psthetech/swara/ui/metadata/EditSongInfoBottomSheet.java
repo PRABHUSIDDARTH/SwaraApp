@@ -158,7 +158,8 @@ public class EditSongInfoBottomSheet extends BottomSheetDialogFragment {
         super.onViewCreated(view, savedInstanceState);
 
         initViews(view);
-        applyDesignTokens(view);
+        MorphismThemeManager.getInstance().getDesignTokens().observe(
+                getViewLifecycleOwner(), tokens -> applyDesignTokens(view, tokens));
 
         if (initialSong != null) {
             // Initial fast populate from Song model
@@ -248,8 +249,7 @@ public class EditSongInfoBottomSheet extends BottomSheetDialogFragment {
         etComment.setText(MetadataNormalization.getEditableValue(m.getComment()));
     }
 
-    private void applyDesignTokens(View v) {
-        DesignTokens tokens = MorphismThemeManager.getInstance().getCurrentTokens();
+    private void applyDesignTokens(View v, DesignTokens tokens) {
         if (tokens == null) return;
 
         float density = getResources().getDisplayMetrics().density;
@@ -266,13 +266,16 @@ public class EditSongInfoBottomSheet extends BottomSheetDialogFragment {
         });
         v.setBackground(bg);
 
+        v.findViewById(R.id.dragPill).setBackgroundTintList(
+                android.content.res.ColorStateList.valueOf(tokens.getTextTertiaryColor()));
+
         // Header and labels
         ((TextView) v.findViewById(R.id.tvEditorHeader)).setTextColor(tokens.getTextPrimaryColor());
         ((ImageView) v.findViewById(R.id.btnCloseEditor)).setColorFilter(tokens.getTextSecondaryColor());
 
         tvPreviewTitle.setTextColor(tokens.getTextPrimaryColor());
         tvPreviewSubtitle.setTextColor(tokens.getTextSecondaryColor());
-        tvFormatBadge.setTextColor(tokens.getAccentColor());
+        tvFormatBadge.setTextColor(tokens.getReadableAccentColor());
 
         // Card preview surface
         GradientDrawable cardBg = new GradientDrawable();
@@ -320,7 +323,7 @@ public class EditSongInfoBottomSheet extends BottomSheetDialogFragment {
                             et.setHintTextColor(tokens.getSearchHintColor());
                             et.setOnFocusChangeListener((view1, hasFocus) -> {
                                 if (hasFocus) {
-                                    inputBg.setStroke(Math.max(1, Math.round(1.5f * density)), tokens.getAccentColor());
+                                    inputBg.setStroke(Math.max(1, Math.round(1.5f * density)), tokens.getReadableAccentColor());
                                 } else {
                                     inputBg.setStroke(Math.max(1, Math.round(density)), tokens.getStrokeColor());
                                 }
@@ -343,34 +346,34 @@ public class EditSongInfoBottomSheet extends BottomSheetDialogFragment {
         btnSaveEdit.setTextColor(tokens.getButtonTextColor());
 
         editorProgressBar.setIndeterminateTintList(
-                android.content.res.ColorStateList.valueOf(tokens.getAccentColor()));
+                android.content.res.ColorStateList.valueOf(tokens.getReadableAccentColor()));
     }
 
     private void onSaveClicked() {
         String title = etTitle.getText() != null ? etTitle.getText().toString().trim() : "";
         if (title.isEmpty()) {
-            Toast.makeText(requireContext(), R.string.field_title_required, Toast.LENGTH_SHORT).show();
+            etTitle.setError(getString(R.string.field_title_required));
             etTitle.requestFocus();
             return;
         }
 
         int year = MetadataNormalization.parseYear(etYear.getText() != null ? etYear.getText().toString() : null);
         if (year == -1) {
-            Toast.makeText(requireContext(), R.string.invalid_year, Toast.LENGTH_SHORT).show();
+            etYear.setError(getString(R.string.invalid_year));
             etYear.requestFocus();
             return;
         }
 
         int track = MetadataNormalization.parseTrackNumber(etTrack.getText() != null ? etTrack.getText().toString() : null);
         if (track == -1) {
-            Toast.makeText(requireContext(), R.string.invalid_track, Toast.LENGTH_SHORT).show();
+            etTrack.setError(getString(R.string.invalid_track));
             etTrack.requestFocus();
             return;
         }
 
         int disc = MetadataNormalization.parseDiscNumber(etDisc.getText() != null ? etDisc.getText().toString() : null);
         if (disc == -1) {
-            Toast.makeText(requireContext(), R.string.invalid_disc, Toast.LENGTH_SHORT).show();
+            etDisc.setError(getString(R.string.invalid_disc));
             etDisc.requestFocus();
             return;
         }

@@ -97,6 +97,37 @@ public class QueueManagerTest {
     }
 
     @Test
+    public void clearUpcomingPreservesCurrentOccurrencePositionAndPlayback() {
+        queueManager.play(Arrays.asList(createSong(1), createSong(2), createSong(2), createSong(3)), 2);
+        controller.currentMediaItemIndex = 2;
+        controller.currentPosition = 1200;
+
+        queueManager.clearUpcoming();
+
+        assertEquals(3, controller.items.size());
+        assertEquals(2, controller.currentMediaItemIndex);
+        assertEquals(1200, controller.currentPosition);
+        assertTrue(controller.isPlaying);
+        assertFalse(queueManager.hasUpcomingItems());
+    }
+
+    @Test
+    public void clearUpcomingRemovesShuffledFutureItemsOnly() {
+        queueManager.play(Arrays.asList(createSong(1), createSong(2), createSong(3), createSong(4),
+                createSong(5)), 2);
+        controller.currentMediaItemIndex = 2;
+        controller.shuffleOrder = Arrays.asList(1, 2, 4, 0, 3);
+
+        queueManager.clearUpcoming();
+
+        assertEquals(2, controller.items.size());
+        assertEquals("2", controller.items.get(0).mediaId);
+        assertEquals("3", controller.items.get(1).mediaId);
+        assertEquals(1, controller.currentMediaItemIndex);
+        assertTrue(controller.isPlaying);
+    }
+
+    @Test
     public void testToggleShuffle() {
         assertFalse(controller.shuffleModeEnabled);
         queueManager.toggleShuffle();
@@ -127,6 +158,7 @@ public class QueueManagerTest {
         public int repeatMode = Player.REPEAT_MODE_OFF;
         public int currentMediaItemIndex = -1;
         public long currentPosition = 0;
+        public List<Integer> shuffleOrder;
 
         @Override
         public void setMediaItems(List<MediaItem> items, int startIndex, long startPositionMs) {
@@ -141,6 +173,10 @@ public class QueueManagerTest {
         @Override public void addMediaItem(MediaItem item) { items.add(item); }
         @Override public void addMediaItem(int index, MediaItem item) { items.add(index, item); }
         @Override public void removeMediaItem(int index) { items.remove(index); }
+        @Override public void removeMediaItems(int fromIndex, int toIndex) {
+            items.subList(fromIndex, toIndex).clear();
+            if (toIndex <= currentMediaItemIndex) currentMediaItemIndex -= toIndex - fromIndex;
+        }
         @Override public void moveMediaItem(int currentIndex, int newIndex) {
             MediaItem item = items.remove(currentIndex);
             items.add(newIndex, item);
@@ -155,6 +191,13 @@ public class QueueManagerTest {
         @Override public void seekToNextMediaItem() { currentMediaItemIndex++; }
         @Override public void seekToPreviousMediaItem() { currentMediaItemIndex--; }
         @Override public int getCurrentMediaItemIndex() { return currentMediaItemIndex; }
+        @Override public int getNextMediaItemIndex(int index) {
+            if (shuffleOrder != null) {
+                int next = shuffleOrder.indexOf(index) + 1;
+                return next < shuffleOrder.size() ? shuffleOrder.get(next) : -1;
+            }
+            return index + 1 < items.size() ? index + 1 : -1;
+        }
         @Override public long getCurrentPosition() { return currentPosition; }
         @Override public boolean getShuffleModeEnabled() { return shuffleModeEnabled; }
         @Override public void setShuffleModeEnabled(boolean shuffleModeEnabled) { this.shuffleModeEnabled = shuffleModeEnabled; }

@@ -1,11 +1,12 @@
 package com.psthetech.swara.ui.settings;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.LinearLayout;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -75,7 +76,9 @@ public class ColorThemePreviewAdapter extends RecyclerView.Adapter<ColorThemePre
         private final View swatchAccent;
         private final TextView tvColorTitle;
         private final TextView tvColorDesc;
-        private final LinearLayout layoutActiveColorBadge;
+        private final View layoutActiveColorBadge;
+        private final ImageView activeColorIcon;
+        private final TextView activeColorLabel;
 
         public ViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -86,6 +89,8 @@ public class ColorThemePreviewAdapter extends RecyclerView.Adapter<ColorThemePre
             tvColorTitle = itemView.findViewById(R.id.tvColorTitle);
             tvColorDesc = itemView.findViewById(R.id.tvColorDesc);
             layoutActiveColorBadge = itemView.findViewById(R.id.layoutActiveColorBadge);
+            activeColorIcon = itemView.findViewById(R.id.activeColorIcon);
+            activeColorLabel = itemView.findViewById(R.id.activeColorLabel);
         }
 
         public void bind(ColorTheme colorTheme, boolean isSelected, ThemeMode themeMode, MorphismStyle morphismStyle, OnColorThemeSelectedListener listener) {
@@ -107,7 +112,11 @@ public class ColorThemePreviewAdapter extends RecyclerView.Adapter<ColorThemePre
             tvColorDesc.setTextColor(previewTokens.getTextSecondaryColor());
 
             if (isSelected) {
-                cardColorPreview.setStrokeColor(previewTokens.getAccentColor());
+                int accent = previewTokens.getReadableAccentColor();
+                cardColorPreview.setStrokeColor(accent);
+                layoutActiveColorBadge.setBackgroundTintList(ColorStateList.valueOf(accent));
+                activeColorIcon.setImageTintList(ColorStateList.valueOf(accent));
+                activeColorLabel.setTextColor(accent);
                 cardColorPreview.setStrokeWidth(Math.max(2, Math.round(3 * context.getResources().getDisplayMetrics().density)));
                 layoutActiveColorBadge.setVisibility(View.VISIBLE);
             } else {

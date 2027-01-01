@@ -6,7 +6,7 @@ negative stream. passed = test detection >= 0.95 AND test FA/hour <= 0.1 AND the
 stream is >= gate.min_negative_hours (default 10 h) long. Owner recordings (--eval) are added to
 the test evaluation; the long negative stream always comes from the configured roots.
 
-Gate semantics (hop = 80 ms = 1280 samples, window = 1 s):
+Gate semantics (hop = 80 ms = 1280 samples, window = 1.5 s):
   * a trigger fires on a hop whose prob >= threshold when the previous hop also met the threshold
     (2 consecutive hops); a hop below the threshold resets the consecutive counter to 0;
   * after a trigger there is a 2000 ms refractory period (25 hops): those hops are ignored and the
@@ -36,6 +36,8 @@ REFRACTORY_HOPS = REFRACTORY_MS // HOP_MS
 MIN_NEGATIVE_HOURS = 10.0
 FA_BUDGET_PER_HOUR = 0.1
 MIN_DETECTION = 0.95
+CASCADE_VAL_BUDGET = 0.5   # calibrate below the limit: val and test streams differ
+CASCADE_TEST_BUDGET = 1.0
 HOPS_PER_HOUR = 3600 * 1000 / HOP_MS
 
 
@@ -117,14 +119,15 @@ class GateResult:
 def _probs_of_buffer(model: WakeNet, x: torch.Tensor, batch: int = 256) -> np.ndarray:
     n = (len(x) - WINDOW) // HOP_SAMPLES + 1
     out = []
+    device = next(model.parameters()).device
     for s in range(0, n, batch):
         idx = torch.arange(s, min(s + batch, n))
-        out.append(model(x[idx[:, None] * HOP_SAMPLES + torch.arange(WINDOW)[None, :]]).cpu().numpy())
+        out.append(model(x[idx[:, None] * HOP_SAMPLES + torch.arange(WINDOW)[None, :]].to(device)).cpu().numpy())
     return np.concatenate(out)
 
 
 def stream_probs(model: WakeNet, audio: np.ndarray, batch: int = 256) -> np.ndarray:
-    """Model prob for each full 1 s window at an 80 ms hop (one value per hop)."""
+    """Model prob for each full window at an 80 ms hop (one value per hop)."""
     model.eval()
     x = torch.from_numpy(np.ascontiguousarray(audio, dtype=np.float32))
     if len(x) < WINDOW:
@@ -186,11 +189,14 @@ def _positive_streams(rows, bg_rows, mix_positives: bool, rng, mix: MixConfig):
 
 
 def gate(model: WakeNet, roots, owner_dirs=None, *, mix_positives: bool = True, seed: int = 0,
-         mix: MixConfig | None = None, min_negative_hours: float = MIN_NEGATIVE_HOURS) -> GateResult:
+         mix: MixConfig | None = None, min_negative_hours: float = MIN_NEGATIVE_HOURS,
+         val_budget: float = FA_BUDGET_PER_HOUR, test_budget: float = FA_BUDGET_PER_HOUR) -> GateResult:
     """Calibrate on val, report on test (see module docstring).
 
     roots: data roots (manifest.csv each). owner_dirs: optional owner-recording dirs whose rows are
-    ALL added to the test evaluation (positives as recorded; any negatives join the negative stream)."""
+    ALL added to the test evaluation (positives as recorded; any negatives join the negative stream).
+    The default budgets are for a detector that acts alone. In the app a speech recogniser checks every
+    trigger, so the cascade gate uses CASCADE_VAL_BUDGET / CASCADE_TEST_BUDGET instead."""
     from wakeword.train import load_rows
     roots = [roots] if isinstance(roots, str) else list(roots)
     owner_dirs = [owner_dirs] if isinstance(owner_dirs, str) else list(owner_dirs or [])
@@ -207,7 +213,7 @@ def gate(model: WakeNet, roots, owner_dirs=None, *, mix_positives: bool = True, 
     val_probs, _ = stream_probs_chunks(model, _neg_chunks(val_rows))
     if len(val_probs) == 0:
         raise ValueError("no val negative / background audio to calibrate the threshold on")
-    threshold = lowest_threshold(val_probs)
+    threshold = lowest_threshold(val_probs, val_budget)
 
     test_pos = [r for r in test_rows if r.label == "positive"]
     test_bg = [r for r in test_rows if r.label == "background"]
@@ -227,8 +233,8 @@ def gate(model: WakeNet, roots, owner_dirs=None, *, mix_positives: bool = True, 
     fails = []
     if det < MIN_DETECTION:
         fails.append(f"detection {det:.3f} < {MIN_DETECTION}")
-    if fa > FA_BUDGET_PER_HOUR:
-        fails.append(f"test FA/hour {fa:.3f} > {FA_BUDGET_PER_HOUR}")
+    if fa > test_budget:
+        fails.append(f"test FA/hour {fa:.3f} > {test_budget}")
     if hours < min_negative_hours:
         fails.append(f"negative stream {hours:.2f} h < required {min_negative_hours} h "
                      f"(add more test-split negative audio)")
@@ -237,7 +243,7 @@ def gate(model: WakeNet, roots, owner_dirs=None, *, mix_positives: bool = True, 
 
 def load_model(ckpt: str) -> WakeNet:
     ck = torch.load(ckpt, map_location="cpu", weights_only=False)
-    m = WakeNet()
+    m = WakeNet(ck.get("size", "base"))
     m.load_state_dict(ck["state_dict"])
     return m.eval()
 

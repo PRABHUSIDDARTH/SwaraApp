@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="select_songs">Select</string>
+    <string name="select_all">Select all</string>
+    <string name="share_songs_limit">Sharing the first %1$d songs</string>
+    <string name="confirm_delete_songs_title">Delete songs?</string>
+    <plurals name="selected_songs">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+    <plurals name="confirm_delete_songs_message">
+        <item quantity="one">Delete %d song from this device? This cannot be undone.</item>
+        <item quantity="other">Delete %d songs from this device? This cannot be undone.</item>
+    </plurals>
+    <plurals name="deleted_songs">
+        <item quantity="one">%d song deleted</item>
+        <item quantity="other">%d songs deleted</item>
+    </plurals>
+</resources>

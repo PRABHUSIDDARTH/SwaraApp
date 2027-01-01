@@ -109,24 +109,43 @@ public class EqBandSlider extends View {
     // TalkBack: swipe up/down adjusts by 1 dB.
     @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
-        info.setContentDescription(getContentDescription() + " " + (levelMb / 100) + " dB");
+        info.setClassName(android.widget.SeekBar.class.getName());
+        info.setRangeInfo(AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT,
+                -EqPresets.RANGE_MB / 100f, EqPresets.RANGE_MB / 100f, levelMb / 100f));
+        if (levelMb < EqPresets.RANGE_MB) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
+        if (levelMb > -EqPresets.RANGE_MB) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
+        if (android.os.Build.VERSION.SDK_INT >= 30) info.setStateDescription(gainDescription());
+        else info.setContentDescription(getContentDescription() + " · " + gainDescription());
     }
 
     @Override public boolean performAccessibilityAction(int action, @Nullable android.os.Bundle args) {
-        int delta = 0;
-        if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) delta = EqPresets.STEP_MB;
-        if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) delta = -EqPresets.STEP_MB;
-        if (delta != 0) {
-            int mb = EqPresets.snap(levelMb + delta);
-            if (mb != levelMb) {
-                levelMb = mb;
-                invalidate();
-                if (listener != null) listener.onLevel(mb, true);
-            }
-            return true;
+        if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) return adjustGain(levelMb + EqPresets.STEP_MB);
+        if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) return adjustGain(levelMb - EqPresets.STEP_MB);
+        if (action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId()
+                && args != null && args.containsKey(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)) {
+            return adjustGain(Math.round(100 * args.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)));
         }
         return super.performAccessibilityAction(action, args);
+    }
+
+    @Override public boolean onKeyDown(int keyCode, android.view.KeyEvent event) {
+        if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP && adjustGain(levelMb + EqPresets.STEP_MB)) return true;
+        if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN && adjustGain(levelMb - EqPresets.STEP_MB)) return true;
+        return super.onKeyDown(keyCode, event);
+    }
+
+    private boolean adjustGain(int requested) {
+        int previous = levelMb;
+        setLevelMb(requested);
+        if (previous == levelMb) return false;
+        if (listener != null) listener.onLevel(levelMb, true);
+        sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+        return true;
+    }
+
+    private String gainDescription() {
+        String formatted = java.text.NumberFormat.getNumberInstance().format(levelMb / 100f);
+        return getResources().getString(com.psthetech.swara.R.string.equalizer_band_gain, formatted);
     }
 }

@@ -17,13 +17,13 @@
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="@color/swara_text_primary"
+        android:textColor="?attr/colorOnSurface"
         android:textSize="16sp" />
 
     <TextView
         android:id="@+id/tvPickerCount"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textColor="@color/swara_text_secondary"
+        android:textColor="?android:attr/textColorSecondary"
         android:textSize="13sp" />
 </LinearLayout>

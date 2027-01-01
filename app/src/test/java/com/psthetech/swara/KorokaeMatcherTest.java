@@ -201,4 +201,37 @@ public class KorokaeMatcherTest {
         assertNotNull(match);
         assertEquals(2, match.getId());
     }
+
+    // ===== findAlignedMatch: safe to swap in mid-song =====
+
+    private boolean aligned(Song target, Song candidate) {
+        return KorokaeMatcher.findAlignedMatch(target, Collections.singletonList(candidate)) != null;
+    }
+
+    @Test
+    public void alignedMatchNeedsTheSameTitleAndLength() {
+        Song target = createSong(1, "Kanmani", "Ilaiyaraaja", "A", 250_000);
+        assertTrue(aligned(target, createSong(2, "Kanmani \u2013 Karaoke", "Ilaiyaraaja", "A", 251_000)));
+        assertTrue(aligned(target, createSong(2, "Kanmani (Karoke)", "Ilaiyaraaja", "A", 250_000)));
+        assertFalse(aligned(target, createSong(2, "Kanmani Anbodu (Karaoke)", "Ilaiyaraaja", "A", 250_000)));
+        assertFalse(aligned(target, createSong(2, "Kanmani (Karaoke)", "Ilaiyaraaja", "A", 262_000)));
+        assertFalse(aligned(target, createSong(2, "Kanmani (Karaoke)", "Someone Else", "B", 250_000)));
+        assertFalse(aligned(target, createSong(2, "Kanmani", "Ilaiyaraaja", "A", 250_000)));
+    }
+
+    @Test
+    public void alignedMatchKeepsIndicVowelSigns() {
+        Song target = createSong(1, "\u0926\u093f\u0932", "X", "A", 200_000); // dil
+        assertTrue(aligned(target, createSong(2, "\u0926\u093f\u0932 (Karaoke)", "X", "A", 200_000)));
+        assertFalse(aligned(target, createSong(2, "\u0926\u0932 (Karaoke)", "X", "A", 200_000))); // dal
+        Song tamil = createSong(1, "\u0b95\u0bbe\u0ba4\u0bb2\u0bcd", "X", "A", 200_000);
+        assertTrue(aligned(tamil, createSong(2,
+                "\u0b95\u0bbe\u0ba4\u0bb2\u0bcd \u0b95\u0bb0\u0bcb\u0b95\u0bcd\u0b95\u0bbf", "X", "A", 200_000)));
+    }
+
+    @Test
+    public void alignedMatchLeavesAKaraokeTrackAlone() {
+        assertFalse(aligned(createSong(1, "Perfect (Karaoke)", "X", "A", 200_000),
+                createSong(2, "Perfect (Instrumental)", "X", "A", 200_000)));
+    }
 }

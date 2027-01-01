@@ -6,9 +6,9 @@
     android:layout_height="wrap_content"
     android:layout_marginHorizontal="@dimen/dp_16"
     android:layout_marginVertical="@dimen/dp_8"
-    app:cardBackgroundColor="@color/swara_surface_2"
+    app:cardBackgroundColor="?attr/colorSurface"
     app:cardCornerRadius="@dimen/radius_md"
-    app:strokeColor="@color/swara_glass_stroke"
+    app:strokeColor="?attr/colorOutlineVariant"
     app:strokeWidth="@dimen/border_regular">
 
     <LinearLayout
@@ -60,7 +60,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:textSize="@dimen/text_title_md"
-                android:textColor="@color/swara_text_primary"
+                android:textColor="?attr/colorOnSurface"
                 android:fontFamily="sans-serif-medium"
                 android:layout_marginStart="@dimen/dp_12" />
 
@@ -77,17 +77,20 @@
                 android:visibility="gone">
 
                 <ImageView
+                    android:id="@+id/activeColorIcon"
+                    android:importantForAccessibility="no"
                     android:layout_width="16dp"
                     android:layout_height="16dp"
                     android:src="@drawable/ic_check"
-                    app:tint="@color/swara_gold" />
+                    app:tint="?attr/colorPrimary" />
 
                 <TextView
+                    android:id="@+id/activeColorLabel"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/active_style"
                     android:textSize="@dimen/text_label_md"
-                    android:textColor="@color/swara_gold"
+                    android:textColor="?attr/colorPrimary"
                     android:layout_marginStart="@dimen/dp_4"
                     android:fontFamily="sans-serif-medium" />
 
@@ -101,7 +104,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textSize="@dimen/text_body_sm"
-            android:textColor="@color/swara_text_secondary"
+            android:textColor="?attr/colorOnSurfaceVariant"
             android:layout_marginTop="@dimen/dp_4" />
 
     </LinearLayout>

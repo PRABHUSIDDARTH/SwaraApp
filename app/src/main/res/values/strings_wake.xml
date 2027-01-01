@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hey_swara" translatable="false">Hey Swara</string>
+    <string name="hey_swara_setting">Hands-free “Hey Swara” (keeps the microphone on)</string>
+    <string name="hey_swara_listening">Listening for “Hey Swara”</string>
+    <string name="hey_swara_listening_detail">Audio stays on this phone.</string>
+    <string name="hey_swara_off">Turn off</string>
+    <string name="hey_swara_paused">“Hey Swara” is paused</string>
+    <string name="hey_swara_paused_call">Swara listens again after the call.</string>
+    <string name="hey_swara_paused_mic">Another app is using the microphone.</string>
+    <string name="hey_swara_paused_battery">Battery saver is on.</string>
+</resources>

@@ -2,13 +2,21 @@ package com.psthetech.swara.ui.nowplaying;
 
 import android.graphics.Bitmap;
 import android.app.Dialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.FrameLayout;
+import android.widget.PopupMenu;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
@@ -20,13 +28,18 @@ import com.bumptech.glide.request.transition.Transition;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
+import com.google.android.material.button.MaterialButton;
 
 import androidx.lifecycle.ViewModelProvider;
+import androidx.core.view.ViewCompat;
+import androidx.media3.common.Player;
 
 import com.psthetech.swara.R;
 import com.psthetech.swara.data.repository.ArtworkRepository;
+import com.psthetech.swara.domain.model.KorokaeState;
 import com.psthetech.swara.domain.model.Song;
 import com.psthetech.swara.ui.deck.DeckBinder;
+import com.psthetech.swara.ui.lyrics.LyricsDialogFragment;
 import com.psthetech.swara.ui.queue.QueueFragment;
 import com.psthetech.swara.ui.nowplaying.SleepTimerDialog;
 import com.psthetech.swara.ui.viewmodel.FavoritesViewModel;
@@ -46,6 +59,9 @@ import com.psthetech.swara.util.TimeFormatter;
  *  - AppleScrubberView provides flat direct-manipulation seeking via PlaybackViewModel.seekTo()
  */
 public class NowPlayingFragment extends BottomSheetDialogFragment {
+    private static final String MOTION_PICK_TRACK = "motion_pick_track";
+    private static final java.util.concurrent.Executor MOTION_IO =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
 
     private PlaybackViewModel playbackViewModel;
     private FavoritesViewModel favoritesViewModel;
@@ -55,11 +71,21 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
     private ImageView ivBackdrop;
     private View viewBackdropScrim;
     private int artworkTint = android.graphics.Color.TRANSPARENT;
+    private MotionArtwork motionArtwork;
+    private String pendingMotionTrack;
+    private final ActivityResultLauncher<String[]> motionPicker = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument() {
+                @NonNull @Override public Intent createIntent(@NonNull Context context, @NonNull String[] types) {
+                    return super.createIntent(context, types).putExtra(Intent.EXTRA_LOCAL_ONLY, true);
+                }
+            }, this::saveMotionArtwork);
 
     // ── Song info ─────────────────────────────────────────────────────────────────
     private TextView tvTitle;
     private TextView tvArtist;
     private TextView tvAlbum;
+    private TextView playerStatus;
+    private TextView karaokeStatus;
 
     // ── Horizontal seek bar ───────────────────────────────────────────────────────
     private com.psthetech.swara.ui.widget.AppleScrubberView scrubber;
@@ -75,20 +101,13 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
     private ImageView btnFavorite;
     private ImageView btnQueue;
     private ImageView btnCollapse;
-    private ImageView btnSleepTimer;
     private View btnVibe;
     private ImageView ivVibeIcon;
     private TextView tvVibeLabel;
-    private ImageView btnShare;
-    private ImageView btnShareCard;
-    private ImageView btnEqualizer;
-    private ImageView btnVolume;
 
     // ── Korokae Mode controls ──────────────────────────────────────────────────
     private View btnKorokae;
     private ImageView ivKorokaeIcon;
-    private TextView tvKorokaeLabel;
-    @Nullable private android.animation.ValueAnimator korokaeAnimator;
 
     // ── Deck skin (null with the standard player) ─────────────────────────────────
     @Nullable private DeckBinder deck;
@@ -124,6 +143,16 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
             }
         });
         return dialog;
+    }
+
+    @Override public void onCreate(@Nullable Bundle state) {
+        super.onCreate(state);
+        if (state != null) pendingMotionTrack = state.getString(MOTION_PICK_TRACK);
+    }
+
+    @Override public void onSaveInstanceState(@NonNull Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString(MOTION_PICK_TRACK, pendingMotionTrack);
     }
 
     @Nullable
@@ -177,6 +206,9 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
         circularArtworkView = view.findViewById(R.id.circularArtworkView);
         ivBackdrop = view.findViewById(R.id.ivBackdrop);
         viewBackdropScrim = view.findViewById(R.id.viewBackdropScrim);
+        if (view instanceof FrameLayout && viewBackdropScrim != null) {
+            motionArtwork = new MotionArtwork((FrameLayout) view, viewBackdropScrim);
+        }
         if (ivBackdrop != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             ivBackdrop.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
                     90f, 90f, android.graphics.Shader.TileMode.CLAMP));
@@ -185,6 +217,8 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
         tvTitle = view.findViewById(R.id.tvTitle);
         tvArtist = view.findViewById(R.id.tvArtist);
         tvAlbum = view.findViewById(R.id.tvAlbum);
+        playerStatus = view.findViewById(R.id.npPlaybackStatus);
+        karaokeStatus = view.findViewById(R.id.npKaraokeStatus);
         scrubber = view.findViewById(R.id.scrubber);
         tvTitle.setSelected(true); // enables marquee for long titles
         tvCurrentTime = view.findViewById(R.id.tvCurrentTime);
@@ -197,17 +231,11 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
         btnFavorite   = view.findViewById(R.id.btnFavorite);
         btnQueue      = view.findViewById(R.id.btnQueue);
         btnCollapse   = view.findViewById(R.id.btnCollapse);
-        btnSleepTimer = view.findViewById(R.id.btnSleepTimer);
         btnVibe = view.findViewById(R.id.btnVibe);
         ivVibeIcon = view.findViewById(R.id.ivVibeIcon);
         tvVibeLabel = view.findViewById(R.id.tvVibeLabel);
-        btnShare      = view.findViewById(R.id.btnShare);
-        btnShareCard  = view.findViewById(R.id.btnShareCard);
-        btnEqualizer  = view.findViewById(R.id.btnEqualizer);
-        btnVolume = view.findViewById(R.id.btnVolume);
         btnKorokae    = view.findViewById(R.id.btnKorokae);
         ivKorokaeIcon = view.findViewById(R.id.ivKorokaeIcon);
-        tvKorokaeLabel = view.findViewById(R.id.tvKorokaeLabel);
 
         if (btnKorokae != null) {
             attachPress(btnKorokae);
@@ -215,6 +243,20 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
         }
 
         if (btnCollapse != null) btnCollapse.setOnClickListener(v -> dismiss());
+        View options = view.findViewById(R.id.btnNowPlayingOptions);
+        if (options != null) options.setOnClickListener(this::showOptions);
+        View playbackOptions = view.findViewById(R.id.btnPlaybackOptions);
+        playbackOptions.setOnClickListener(v -> {
+            var manager = getChildFragmentManager();
+            if (!manager.isStateSaved() && manager.findFragmentByTag(PlaybackControlsDialog.TAG) == null) {
+                PlaybackControlsDialog.newInstance().showNow(manager, PlaybackControlsDialog.TAG);
+            }
+        });
+        SleepTimerManager.getInstance().getActive().observe(getViewLifecycleOwner(), active ->
+                ViewCompat.setStateDescription(playbackOptions,
+                        Boolean.TRUE.equals(active) ? getString(R.string.playback_timer_active) : null));
+        View lyrics = view.findViewById(R.id.btnNowPlayingLyrics);
+        if (lyrics != null) lyrics.setOnClickListener(v -> LyricsDialogFragment.show(getChildFragmentManager()));
 
         // Artwork tap = edit artwork; dragging around the ring seeks (retro "scratch").
         if (deck != null) {
@@ -241,14 +283,10 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
         attachPress(btnShuffle);
         attachPress(btnRepeat);
         attachPress(btnFavorite);
+        attachPress(lyrics);
         attachPress(btnQueue);
-        attachPress(btnSleepTimer);
         attachPress(btnVibe);
-        attachPress(btnEqualizer);
-        attachPress(btnVolume);
         attachPress(btnCollapse);
-        attachPress(btnShare);
-        attachPress(btnShareCard);
 
         setupListeners();
         observeViewModel();
@@ -261,6 +299,80 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
     }
 
     /** Seeking by dragging the disc or the Deck reel. */
+    private void showOptions(View anchor) {
+        PopupMenu menu = new PopupMenu(requireContext(), anchor);
+        if (currentSong != null && currentSong.getId() > 0) {
+            menu.getMenu().add(0, 6, 3, R.string.player_share_file);
+            menu.getMenu().add(0, 7, 4, R.string.player_share_nearby);
+        }
+        if (currentSong != null) menu.getMenu().add(0, 8, 5, R.string.share_card);
+        if (motionArtwork != null && currentSong != null && currentSong.getId() > 0) {
+            menu.getMenu().add(0, 4, 6, R.string.motion_artwork_choose);
+            if (MotionArtwork.file(requireContext(), MotionArtwork.key(currentSong)).isFile()) {
+                menu.getMenu().add(0, 5, 7, R.string.motion_artwork_remove);
+            }
+        }
+        menu.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 4:
+                    if (currentSong != null && currentSong.getId() > 0) {
+                        pendingMotionTrack = MotionArtwork.key(currentSong);
+                        motionPicker.launch(new String[]{"video/*"});
+                    }
+                    return true;
+                case 5:
+                    if (currentSong != null && currentSong.getId() > 0) {
+                        removeMotionArtwork(MotionArtwork.key(currentSong));
+                    }
+                    return true;
+                case 6:
+                    com.psthetech.swara.ui.share.SongShareHelper.shareSongWithChooser(requireActivity(), currentSong);
+                    return true;
+                case 7:
+                    com.psthetech.swara.ui.share.SongShareHelper.shareSongNearby(requireActivity(), currentSong);
+                    return true;
+                case 8:
+                    com.psthetech.swara.ui.share.ShareCardBottomSheet.newInstance()
+                            .show(getParentFragmentManager(), com.psthetech.swara.ui.share.ShareCardBottomSheet.TAG);
+                    return true;
+                default:
+                    return false;
+            }
+        });
+        menu.show();
+    }
+
+    private void saveMotionArtwork(@Nullable android.net.Uri uri) {
+        String key = pendingMotionTrack;
+        pendingMotionTrack = null;
+        if (uri == null || key == null) return;
+        Context app = requireContext().getApplicationContext();
+        MOTION_IO.execute(() -> {
+            int message;
+            try {
+                MotionArtwork.copy(app, uri, key);
+                message = R.string.motion_artwork_saved;
+            } catch (java.io.IOException | RuntimeException failure) {
+                message = R.string.motion_artwork_failed;
+            }
+            int result = message;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                if (motionArtwork != null) motionArtwork.reload(currentSong);
+                Toast.makeText(app, result, Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
+    private void removeMotionArtwork(String key) {
+        Context app = requireContext().getApplicationContext();
+        MOTION_IO.execute(() -> {
+            new android.util.AtomicFile(MotionArtwork.file(app, key)).delete();
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                if (motionArtwork != null) motionArtwork.reload(currentSong);
+            });
+        });
+    }
+
     private void seekBy(float deltaSeconds) {
         Long currentPos = playbackViewModel.getCurrentPositionMs().getValue();
         Long duration = playbackViewModel.getDurationMs().getValue();
@@ -291,7 +403,7 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
         if (deck != null) {
             deck.setDuration(ms);
         } else {
-            tvTotalTime.setText(TimeFormatter.formatMs(ms));
+            tvTotalTime.setText(ms > 0 ? TimeFormatter.formatMs(ms) : getString(R.string.player_time_unknown));
         }
     }
 
@@ -319,7 +431,7 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
 
         btnFavorite.setOnClickListener(v -> {
             if (currentSong != null && currentSong.getId() > 0) {
-                boolean wasFavorite = Boolean.TRUE.equals(favoritesViewModel.isFavorite(currentSong.getId()).getValue());
+                boolean wasFavorite = isFavoriteState;
                 favoritesViewModel.toggleFavorite(currentSong);
                 com.psthetech.swara.ui.theme.DesignTokens tokens =
                         com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance().getCurrentTokens();
@@ -332,32 +444,11 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
             }
         });
 
-        if (btnShare != null) {
-            // Tap: send the song file via Quick Share / Nearby. Long-press: full share sheet.
-            btnShare.setOnClickListener(v -> {
-                if (getActivity() != null) {
-                    com.psthetech.swara.ui.share.SongShareHelper.shareSongNearby(requireActivity(), currentSong);
-                }
-            });
-            btnShare.setOnLongClickListener(v -> {
-                if (getActivity() != null) {
-                    com.psthetech.swara.ui.share.SongShareHelper.shareSongWithChooser(requireActivity(), currentSong);
-                }
-                return true;
-            });
-        }
-
-        if (btnShareCard != null) {
-            btnShareCard.setOnClickListener(v -> {
-                if (currentSong == null) return;
-                com.psthetech.swara.ui.share.ShareCardBottomSheet.newInstance()
-                        .show(getParentFragmentManager(), com.psthetech.swara.ui.share.ShareCardBottomSheet.TAG);
-            });
-        }
-
         btnQueue.setOnClickListener(v -> {
-            QueueFragment queueFragment = new QueueFragment();
-            queueFragment.show(getParentFragmentManager(), "QueueFragment");
+            var manager = getParentFragmentManager();
+            if (!manager.isStateSaved() && manager.findFragmentByTag("QueueFragment") == null) {
+                new QueueFragment().showNow(manager, "QueueFragment");
+            }
         });
 
         if (btnVibe != null) {
@@ -369,44 +460,6 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
                         android.widget.Toast.LENGTH_SHORT).show();
             });
             playbackViewModel.getVibeActive().observe(getViewLifecycleOwner(), active -> updateVibeUi());
-        }
-
-        if (btnSleepTimer != null) {
-            btnSleepTimer.setOnClickListener(v -> {
-                SleepTimerDialog dialog = SleepTimerDialog.newInstance();
-                dialog.show(getParentFragmentManager(), SleepTimerDialog.TAG);
-            });
-
-            // Highlight the button when a timer is active
-            SleepTimerManager.getInstance().getActive().observe(getViewLifecycleOwner(), isActive -> {
-                if (deck != null) {
-                    deck.setSleepTimer(Boolean.TRUE.equals(isActive));
-                } else if (isActive != null) {
-                    com.psthetech.swara.ui.theme.DesignTokens tokens =
-                            com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance().getCurrentTokens();
-                    if (tokens != null) {
-                        btnSleepTimer.setColorFilter(
-                                Boolean.TRUE.equals(isActive)
-                                        ? tokens.getAccentColor()
-                                        : android.graphics.Color.argb(166, 255, 255, 255));
-                    }
-                }
-            });
-        }
-
-        if (btnEqualizer != null) {
-            btnEqualizer.setOnClickListener(v -> {
-                androidx.fragment.app.FragmentManager fm = getParentFragmentManager();
-                if (fm.findFragmentByTag(EqualizerBottomSheet.TAG) == null) {
-                    EqualizerBottomSheet.newInstance().show(fm, EqualizerBottomSheet.TAG);
-                }
-            });
-        }
-
-        if (btnVolume != null) {
-            // Media volume slider; output-device switching is reachable from inside the sheet.
-            btnVolume.setOnClickListener(v ->
-                    VolumeBottomSheet.newInstance().show(getParentFragmentManager(), VolumeBottomSheet.TAG));
         }
 
         scrubber.setOnScrubListener(new com.psthetech.swara.ui.widget.AppleScrubberView.OnScrubListener() {
@@ -449,70 +502,24 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
     }
 
     private void observeViewModel() {
-        playbackViewModel.getCurrentSong().observe(getViewLifecycleOwner(), song -> {
-            boolean isSongChange = (song == null && currentSong != null)
-                    || (song != null && (currentSong == null || song.getId() != lastSongId));
-
-            this.currentSong = song;
-
-            if (song != null) {
-                boolean animateTexts = isSongChange && lastSongId != -1 && song.getId() != lastSongId;
-                tvTitle.setText(song.getTitle());
-                tvArtist.setText(song.getArtist());
-                if (circularArtworkView != null && isAdded()) {
-                    circularArtworkView.setContentDescription(
-                            getString(R.string.cd_album_art, song.getTitle()));
-                }
-                if (deck != null) deck.setSongTitle(song.getTitle());
-                if (animateTexts) animateTrackChange();
-
-                if (tvAlbum != null) {
-                    String album = song.getAlbum();
-                    if (album != null && !album.trim().isEmpty() && !album.equalsIgnoreCase("<unknown>")) {
-                        tvAlbum.setText(album);
-                        tvAlbum.setVisibility(View.VISIBLE);
-                    } else {
-                        tvAlbum.setVisibility(View.GONE);
-                    }
-                }
-
-                if (song.getDuration() > 0 && scrubber != null) {
-                    scrubber.setMax(song.getDuration());
-                    showDuration(song.getDuration());
-                }
-
-                if (isSongChange) {
-                    lastSongId = song.getId();
-                    if (deck != null) deck.onTrackChanged();
-                    if (circularArtworkView != null) circularArtworkView.resetRotation();
-                    loadArtwork(song);
-                    if (circularArtworkView != null) {
-                        circularArtworkView.setPlaying(Boolean.TRUE.equals(playbackViewModel.getIsPlaying().getValue()));
-                    }
-                }
-
-                checkIsFavorite(song.getId());
-            }
-        });
-
+        playbackViewModel.getCurrentSong().observe(getViewLifecycleOwner(), this::showSong);
         playbackViewModel.getDurationMs().observe(getViewLifecycleOwner(), duration -> {
-            if (duration != null && duration > 0 && scrubber != null) {
-                scrubber.setMax(duration);
-                showDuration(duration);
-            }
+            updateSeekRange(currentSong != null && duration != null ? duration : 0);
+            updatePlaybackStatus();
         });
-
+        playbackViewModel.getControllerReady().observe(getViewLifecycleOwner(), ready -> updatePlaybackStatus());
+        playbackViewModel.getPlaybackState().observe(getViewLifecycleOwner(), state -> updatePlaybackStatus());
+        playbackViewModel.getPlayWhenReady().observe(getViewLifecycleOwner(), requested -> updatePlaybackStatus());
+        playbackViewModel.getErrorMessage().observe(getViewLifecycleOwner(), error -> updatePlaybackStatus());
         playbackViewModel.getIsPlaying().observe(getViewLifecycleOwner(), isPlaying -> {
-            boolean playing = Boolean.TRUE.equals(isPlaying);
-            btnPlayPause.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
-            btnPlayPause.setContentDescription(getString(playing ? R.string.pause : R.string.play));
-
+            boolean playing = Boolean.TRUE.equals(isPlaying) && currentSong != null;
             if (circularArtworkView != null) circularArtworkView.setPlaying(playing);
             if (deck != null) deck.setPlaying(playing);
+            if (motionArtwork != null) motionArtwork.setPlaying(playing);
         });
 
         playbackViewModel.getCurrentPosition().observe(getViewLifecycleOwner(), position -> {
-            if (!isUserSeeking && position != null && scrubber != null) {
+            if (currentSong != null && !isUserSeeking && position != null) {
                 long pos = Math.max(0, position);
                 long max = scrubber.getMax();
                 if (max > 0) {
@@ -565,7 +572,7 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
 
         // Favorites
         favoritesViewModel.getFavoriteSongIds().observe(getViewLifecycleOwner(), ids -> {
-            if (currentSong != null) checkIsFavorite(currentSong.getId());
+            updateFavorite();
         });
 
         // Theme tokens → update circular artwork colors + all UI
@@ -582,6 +589,115 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
         playbackViewModel.getKorokaeState().observe(getViewLifecycleOwner(), this::updateKorokaeUi);
     }
 
+    private void showSong(@Nullable Song song) {
+        boolean changed = currentSong == null || song == null || song.getId() != lastSongId;
+        boolean local = song != null && song.getId() > 0;
+        currentSong = song;
+        if (motionArtwork != null) motionArtwork.setSong(song);
+        btnFavorite.setEnabled(local);
+        requireView().findViewById(R.id.btnNowPlayingOptions).setEnabled(currentSong != null);
+        View lyrics = requireView().findViewById(R.id.btnNowPlayingLyrics);
+        lyrics.setEnabled(local);
+        if (btnKorokae != null) btnKorokae.setEnabled(local);
+        if (deck != null) deck.reel().setEnabled(local);
+        if (circularArtworkView != null) circularArtworkView.setEnabled(song != null);
+
+        if (song == null) {
+            lastSongId = -1;
+            tvTitle.setText(R.string.no_song_playing);
+            tvArtist.setText(null);
+            tvArtist.setVisibility(View.GONE);
+            if (tvAlbum != null) tvAlbum.setVisibility(View.GONE);
+            clearArtwork();
+            if (deck != null) {
+                deck.setSongTitle(getString(R.string.no_song_playing));
+                deck.setPlaying(false);
+            }
+            if (circularArtworkView != null) {
+                circularArtworkView.setPlaying(false);
+                circularArtworkView.setContentDescription(null);
+            }
+        } else {
+            if (changed && lastSongId != -1) animateTrackChange();
+            tvTitle.setText(song.getTitle());
+            tvArtist.setText(song.getArtist());
+            tvArtist.setVisibility(View.VISIBLE);
+            if (circularArtworkView != null) {
+                circularArtworkView.setContentDescription(getString(R.string.cd_album_art, song.getTitle()));
+            }
+            if (deck != null) deck.setSongTitle(song.getTitle());
+            if (tvAlbum != null) {
+                String album = song.getAlbum();
+                boolean hasAlbum = album != null && !album.trim().isEmpty()
+                        && !album.equalsIgnoreCase("<unknown>");
+                tvAlbum.setVisibility(hasAlbum ? View.VISIBLE : View.GONE);
+                if (hasAlbum) tvAlbum.setText(album);
+            }
+            if (changed) {
+                lastSongId = song.getId();
+                clearArtwork();
+                if (deck != null) deck.onTrackChanged();
+                if (circularArtworkView != null) circularArtworkView.resetRotation();
+                loadArtwork(song);
+            }
+        }
+
+        if (changed) {
+            isUserSeeking = false;
+            showPosition(song == null ? 0L : playbackViewModel.readPlaybackPositionMs());
+            updateSeekRange(song == null ? 0L : song.getDuration());
+        }
+        updateFavorite();
+        updatePlaybackStatus();
+        updateKorokaeUi(playbackViewModel.getKorokaeState().getValue());
+    }
+
+    private void updateSeekRange(long duration) {
+        long max = Math.max(0, duration);
+        scrubber.setMax(max);
+        scrubber.setEnabled(max > 0);
+        showDuration(max);
+        if (max == 0 && circularArtworkView != null) circularArtworkView.setProgress(0f);
+    }
+
+    private void clearArtwork() {
+        if (artworkTarget != null) {
+            Glide.with(requireContext()).clear(artworkTarget);
+            artworkTarget = null;
+        }
+        artworkTint = android.graphics.Color.TRANSPARENT;
+        if (ivBackdrop != null) ivBackdrop.setImageDrawable(null);
+        if (circularArtworkView != null) circularArtworkView.setArtworkBitmap(null);
+        if (deck != null) deck.setArtwork(null);
+        var tokens = com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance().getCurrentTokens();
+        if (tokens != null) applyNowPlayingColors(tokens);
+    }
+
+    private void updatePlaybackStatus() {
+        boolean connected = Boolean.TRUE.equals(playbackViewModel.getControllerReady().getValue());
+        boolean hasSong = currentSong != null;
+        Integer state = playbackViewModel.getPlaybackState().getValue();
+        String error = playbackViewModel.getErrorMessage().getValue();
+        boolean buffering = state != null && state == Player.STATE_BUFFERING;
+        boolean shouldPause = hasSong && state != null && (state == Player.STATE_READY || buffering)
+                && Boolean.TRUE.equals(playbackViewModel.getPlayWhenReady().getValue());
+        btnPlayPause.setImageResource(shouldPause ? R.drawable.ic_pause : R.drawable.ic_play);
+        btnPlayPause.setContentDescription(getString(error != null && hasSong ? R.string.player_retry
+                : shouldPause ? R.string.pause : R.string.play));
+        btnPlayPause.setEnabled(connected && hasSong);
+        btnPrevious.setEnabled(connected && hasSong);
+        btnNext.setEnabled(connected && hasSong);
+        btnShuffle.setEnabled(connected && hasSong);
+        btnRepeat.setEnabled(connected && hasSong);
+
+        String text = error;
+        if (text == null && !connected) text = getString(R.string.player_connecting);
+        if (text == null && hasSong && buffering) text = getString(R.string.player_buffering);
+        if (text == null && hasSong && scrubber.getMax() == 0) text = getString(R.string.player_duration_unknown);
+        playerStatus.setText(text);
+        playerStatus.setVisibility(text == null ? View.GONE : View.VISIBLE);
+    }
+
     /** Vibe pill: off mirrors the Karaoke pill; on fills with the accent colour. */
     private void updateVibeUi() {
         if (btnVibe == null || ivVibeIcon == null || tvVibeLabel == null || getContext() == null) return;
@@ -596,8 +712,11 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
             bg.setColor(accent);
             bg.setCornerRadius(14f * getResources().getDisplayMetrics().density);
             btnVibe.setBackground(bg);
-            ivVibeIcon.setColorFilter(0xFF1A1A1A);
-            tvVibeLabel.setTextColor(0xFF1A1A1A);
+            int foreground = androidx.core.graphics.ColorUtils.calculateContrast(
+                    android.graphics.Color.BLACK, accent) >= 4.5
+                    ? android.graphics.Color.BLACK : android.graphics.Color.WHITE;
+            ivVibeIcon.setColorFilter(foreground);
+            tvVibeLabel.setTextColor(foreground);
             btnVibe.setAlpha(1.0f);
         } else {
             int inactive = android.graphics.Color.argb(200, 255, 255, 255);
@@ -608,78 +727,36 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
         }
     }
 
-    private void updateKorokaeUi(@Nullable com.psthetech.swara.domain.model.KorokaeState state) {
-        if (btnKorokae == null || ivKorokaeIcon == null || tvKorokaeLabel == null || getContext() == null) return;
-        if (deck != null) {
-            deck.setKorokae(state != null ? state.getStatus() : null);
-            if (state != null
-                    && state.getStatus() == com.psthetech.swara.domain.model.KorokaeState.Status.FAILED) {
-                showKorokaeFailure(state);
-            }
-            return;
+    private void updateKorokaeUi(@Nullable KorokaeState state) {
+        if (btnKorokae == null || ivKorokaeIcon == null || getContext() == null) return;
+        boolean sameTrack = state != null && currentSong != null && (state.getOriginalSong() == null
+                || state.getOriginalSong().getId() == currentSong.getId());
+        KorokaeState.Status mode = sameTrack ? state.getStatus() : KorokaeState.Status.OFF;
+        boolean enabled = mode == KorokaeState.Status.ACTIVE || mode == KorokaeState.Status.PROCESSING;
+        if (deck != null) deck.setKorokae(mode);
+        else {
+            var tokens = com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance().getCurrentTokens();
+            ivKorokaeIcon.setColorFilter(enabled ? standardPlayerAccent(tokens)
+                    : android.graphics.Color.argb(200, 255, 255, 255));
+            btnKorokae.setAlpha(enabled ? 1f : 0.7f);
         }
-        com.psthetech.swara.ui.theme.DesignTokens tokens =
-                com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance().getCurrentTokens();
 
-        // Now Playing is always a dark material, so the inactive tone is a fixed light grey.
-        int activeColor = tokens != null ? tokens.getAccentColor() : 0xFFD4AF5A;
-        int inactiveColor = android.graphics.Color.argb(200, 255, 255, 255);
-
-        if (state == null || state.getStatus() == com.psthetech.swara.domain.model.KorokaeState.Status.OFF) {
-            if (korokaeAnimator != null) {
-                korokaeAnimator.cancel();
-                korokaeAnimator = null;
-            }
-            ivKorokaeIcon.setScaleX(1.0f);
-            ivKorokaeIcon.setScaleY(1.0f);
-            ivKorokaeIcon.setColorFilter(inactiveColor);
-            tvKorokaeLabel.setTextColor(inactiveColor);
-            tvKorokaeLabel.setText(R.string.karaoke_mode);
-            btnKorokae.setAlpha(0.7f);
-
-        } else if (state.getStatus() == com.psthetech.swara.domain.model.KorokaeState.Status.PROCESSING) {
-            ivKorokaeIcon.setColorFilter(activeColor);
-            tvKorokaeLabel.setTextColor(activeColor);
-            tvKorokaeLabel.setText(R.string.karaoke_loading);
-            btnKorokae.setAlpha(1.0f);
-
-        } else if (state.getStatus() == com.psthetech.swara.domain.model.KorokaeState.Status.ACTIVE) {
-            ivKorokaeIcon.setColorFilter(activeColor);
-            tvKorokaeLabel.setTextColor(activeColor);
-            tvKorokaeLabel.setText(R.string.karaoke_mode);
-            btnKorokae.setAlpha(1.0f);
-
-            // Subtle scale bounce animation on activation
-            if (korokaeAnimator != null) korokaeAnimator.cancel();
-            korokaeAnimator = android.animation.ValueAnimator.ofFloat(1.0f, 1.14f, 1.0f);
-            korokaeAnimator.setDuration(260L);
-            korokaeAnimator.addUpdateListener(anim -> {
-                float val = (float) anim.getAnimatedValue();
-                ivKorokaeIcon.setScaleX(val);
-                ivKorokaeIcon.setScaleY(val);
-            });
-            korokaeAnimator.start();
-
-        } else if (state.getStatus() == com.psthetech.swara.domain.model.KorokaeState.Status.FAILED) {
-            if (korokaeAnimator != null) {
-                korokaeAnimator.cancel();
-                korokaeAnimator = null;
-            }
-            ivKorokaeIcon.setScaleX(1.0f);
-            ivKorokaeIcon.setScaleY(1.0f);
-            ivKorokaeIcon.setColorFilter(inactiveColor);
-            tvKorokaeLabel.setTextColor(inactiveColor);
-            tvKorokaeLabel.setText(R.string.karaoke_unavailable);
-            btnKorokae.setAlpha(0.6f);
-            showKorokaeFailure(state);
+        int description = R.string.deck_state_off;
+        String text = null;
+        if (mode == KorokaeState.Status.PROCESSING) {
+            text = getString(R.string.player_karaoke_preparing, state.getProgressPercent());
+            description = R.string.player_karaoke_preparing_state;
+        } else if (mode == KorokaeState.Status.ACTIVE) {
+            text = getString(R.string.player_karaoke_active);
+            description = R.string.deck_state_on;
+        } else if (mode == KorokaeState.Status.FAILED) {
+            text = state.getMessage() == null || state.getMessage().isEmpty()
+                    ? getString(R.string.karaoke_unavailable) : state.getMessage();
+            description = R.string.karaoke_unavailable;
         }
-    }
-
-    private void showKorokaeFailure(@NonNull com.psthetech.swara.domain.model.KorokaeState state) {
-        String msg = state.getMessage();
-        if (msg != null && !msg.isEmpty() && isResumed()) {
-            com.google.android.material.snackbar.Snackbar.make(requireView(), msg, com.google.android.material.snackbar.Snackbar.LENGTH_SHORT).show();
-        }
+        ViewCompat.setStateDescription(btnKorokae, getString(description));
+        if (!android.text.TextUtils.equals(karaokeStatus.getText(), text)) karaokeStatus.setText(text);
+        karaokeStatus.setVisibility(text == null ? View.GONE : View.VISIBLE);
     }
 
     // ── Colours ──────────────────────────────────────────────────────────────────
@@ -690,6 +767,11 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
      */
     private void applyNowPlayingColors(@NonNull com.psthetech.swara.ui.theme.DesignTokens tokens) {
         if (getView() == null) return;
+        ImageView options = getView().findViewById(R.id.btnNowPlayingOptions);
+        if (options != null) {
+            options.setColorFilter(deck == null ? android.graphics.Color.argb(166, 255, 255, 255)
+                    : tokens.getTextSecondaryColor());
+        }
         if (deck != null) {
             // Deck has its own colours from the tokens; none of the dark-material tints apply.
             deck.applyTokens(tokens);
@@ -716,6 +798,15 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
         int secondary = android.graphics.Color.argb(166, 255, 255, 255);
         int tertiary = android.graphics.Color.argb(140, 255, 255, 255);
 
+        MaterialButton lyrics = getView().findViewById(R.id.btnNowPlayingLyrics);
+        lyrics.setTextColor(primary);
+        lyrics.setStrokeColor(ColorStateList.valueOf(withAlpha(primary, 112)));
+        lyrics.setRippleColor(ColorStateList.valueOf(withAlpha(primary, 40)));
+        MaterialButton playbackOptions = getView().findViewById(R.id.btnPlaybackOptions);
+        playbackOptions.setTextColor(primary);
+        playbackOptions.setStrokeColor(ColorStateList.valueOf(withAlpha(primary, 112)));
+        playbackOptions.setRippleColor(ColorStateList.valueOf(withAlpha(primary, 40)));
+
         TextView header = getView().findViewById(R.id.nowPlayingHeader);
         if (header != null) header.setTextColor(secondary);
         tvTitle.setTextColor(primary);
@@ -727,6 +818,8 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
         artistHsv[2] = 0.95f;
         tvArtist.setTextColor(android.graphics.Color.HSVToColor(artistHsv));
         if (tvAlbum != null) tvAlbum.setTextColor(tertiary);
+        playerStatus.setTextColor(secondary);
+        karaokeStatus.setTextColor(secondary);
         tvCurrentTime.setTextColor(tertiary);
         tvTotalTime.setTextColor(tertiary);
         if (scrubber != null) {
@@ -753,17 +846,9 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
         btnShuffle.setColorFilter(primary);
         btnRepeat.setColorFilter(primary);
         btnQueue.setColorFilter(secondary);
-        if (btnShare != null) btnShare.setColorFilter(secondary);
-        if (btnShareCard != null) btnShareCard.setColorFilter(secondary);
         if (btnCollapse != null) btnCollapse.setColorFilter(secondary);
-        if (btnVolume != null) btnVolume.setColorFilter(secondary);
-        if (btnEqualizer != null) btnEqualizer.setColorFilter(secondary);
         if (btnVibe != null) {
             updateVibeUi();
-        }
-        if (btnSleepTimer != null) {
-            boolean timerActive = Boolean.TRUE.equals(SleepTimerManager.getInstance().getActive().getValue());
-            btnSleepTimer.setColorFilter(timerActive ? tokens.getAccentColor() : secondary);
         }
         tintFavorite(tokens);
         updateKorokaeUi(playbackViewModel.getKorokaeState().getValue());
@@ -777,8 +862,17 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
             deck.setFavorite(isFavoriteState);
             return;
         }
-        int active = tokens != null ? tokens.getAccentColor() : 0xFFD4AF5A;
+        int active = standardPlayerAccent(tokens);
         btnFavorite.setColorFilter(isFavoriteState ? active : android.graphics.Color.argb(166, 255, 255, 255));
+    }
+
+    private static int standardPlayerAccent(@Nullable com.psthetech.swara.ui.theme.DesignTokens tokens) {
+        int accent = tokens != null ? tokens.getAccentColor() : 0xFFD4AF5A;
+        if (androidx.core.graphics.ColorUtils.calculateContrast(accent, 0xFF333333) >= 4.5) {
+            return accent;
+        }
+        // The artwork scrim holds the standard player's control area close to black in both modes.
+        return androidx.core.graphics.ColorUtils.blendARGB(accent, android.graphics.Color.WHITE, 0.65f);
     }
 
     private static int withAlpha(int color, int alpha) {
@@ -864,14 +958,12 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
         });
     }
 
-    private void checkIsFavorite(long songId) {
-        favoritesViewModel.isFavorite(songId).observe(getViewLifecycleOwner(), isFav -> {
-            boolean favorite = Boolean.TRUE.equals(isFav);
-            btnFavorite.setImageResource(favorite ? R.drawable.ic_favorite : R.drawable.ic_favorite_border);
-            btnFavorite.setAlpha(1.0f);
-            isFavoriteState = favorite;
-            tintFavorite(com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance().getCurrentTokens());
-        });
+    private void updateFavorite() {
+        var ids = favoritesViewModel.getFavoriteSongIds().getValue();
+        isFavoriteState = currentSong != null && ids != null && ids.contains(currentSong.getId());
+        btnFavorite.setImageResource(isFavoriteState ? R.drawable.ic_favorite : R.drawable.ic_favorite_border);
+        btnFavorite.setContentDescription(getString(isFavoriteState ? R.string.cd_favorite_filled : R.string.cd_favorite_empty));
+        tintFavorite(com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance().getCurrentTokens());
     }
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────────
@@ -880,17 +972,23 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
     public void onStart() {
         super.onStart();
         if (deck != null) deck.setHostStarted(true);
+        if (motionArtwork != null) motionArtwork.setHostStarted(true);
     }
 
     @Override
     public void onStop() {
         // Also runs when the screen turns off: stops the reel, the bars and the audio tap.
         if (deck != null) deck.setHostStarted(false);
+        if (motionArtwork != null) motionArtwork.setHostStarted(false);
         super.onStop();
     }
 
     @Override
     public void onDestroyView() {
+        if (motionArtwork != null) {
+            motionArtwork.close();
+            motionArtwork = null;
+        }
         if (deck != null) {
             deck.setHostStarted(false);
             deck.setArtwork(null);
@@ -903,10 +1001,6 @@ public class NowPlayingFragment extends BottomSheetDialogFragment {
             artworkTarget = null;
         }
         if (circularArtworkView != null) circularArtworkView.pauseRotation();
-        if (korokaeAnimator != null) {
-            korokaeAnimator.cancel();
-            korokaeAnimator = null;
-        }
         deck = null;
         super.onDestroyView();
     }

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_no_albums">No albums found</string>
+    <string name="library_no_artists">No artists found</string>
+    <string name="library_cards_error">Couldn’t load this library tab</string>
+    <string name="library_cards_retry_hint">Try refreshing this tab.</string>
+    <string name="lan_catalog_search">Search shared track titles</string>
+    <string name="lan_catalog_no_match">No shared tracks match this search.</string>
+    <string name="equalizer_band_gain">%1$s dB</string>
+    <string name="library_artist_counts">%1$s · %2$s</string>
+    <plurals name="library_track_count">
+        <item quantity="one">%d track</item>
+        <item quantity="other">%d tracks</item>
+    </plurals>
+    <plurals name="library_album_count">
+        <item quantity="one">%d album</item>
+        <item quantity="other">%d albums</item>
+    </plurals>
+    <plurals name="library_song_count">
+        <item quantity="one">%d song</item>
+        <item quantity="other">%d songs</item>
+    </plurals>
+</resources>

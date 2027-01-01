@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Action row: Karaoke | Vibe | Sleep | Volume | EQ — five equal slots, icons only
-     (labels would clip at 320dp / large font scale); each has a content description. -->
+<!-- Quick modes and secondary playback settings. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -9,9 +8,9 @@
     >
 
     <FrameLayout
-        android:layout_width="0dp"
+        android:layout_width="@dimen/btn_min_touch_target"
         android:layout_height="@dimen/btn_min_touch_target"
-        android:layout_weight="1">
+        android:layout_marginEnd="4dp">
 
         <LinearLayout
             android:id="@+id/btnKorokae"
@@ -45,9 +44,9 @@
     </FrameLayout>
 
     <FrameLayout
-        android:layout_width="0dp"
+        android:layout_width="@dimen/btn_min_touch_target"
         android:layout_height="@dimen/btn_min_touch_target"
-        android:layout_weight="1">
+        android:layout_marginEnd="4dp">
 
         <LinearLayout
             android:id="@+id/btnVibe"
@@ -79,56 +78,5 @@
         </LinearLayout>
     </FrameLayout>
 
-    <FrameLayout
-        android:layout_width="0dp"
-        android:layout_height="@dimen/btn_min_touch_target"
-        android:layout_weight="1">
-
-        <ImageView
-            android:id="@+id/btnSleepTimer"
-            android:layout_width="@dimen/btn_min_touch_target"
-            android:layout_height="@dimen/btn_min_touch_target"
-            android:layout_gravity="center"
-            android:src="@drawable/ic_timer"
-            android:scaleType="center"
-            android:background="@drawable/bg_action_box"
-            android:contentDescription="@string/sleep_timer"
-            android:tooltipText="@string/sleep_timer" />
-    </FrameLayout>
-
-    <FrameLayout
-        android:layout_width="0dp"
-        android:layout_height="@dimen/btn_min_touch_target"
-        android:layout_weight="1">
-
-        <ImageView
-            android:id="@+id/btnVolume"
-            android:layout_width="@dimen/btn_min_touch_target"
-            android:layout_height="@dimen/btn_min_touch_target"
-            android:layout_gravity="center"
-            android:src="@drawable/ic_speaker"
-            android:scaleType="center"
-            android:background="@drawable/bg_action_box"
-            android:contentDescription="@string/volume"
-            android:tooltipText="@string/volume" />
-    </FrameLayout>
-
-    <FrameLayout
-        android:layout_width="0dp"
-        android:layout_height="@dimen/btn_min_touch_target"
-        android:layout_weight="1">
-
-        <ImageView
-            android:id="@+id/btnEqualizer"
-            android:layout_width="@dimen/btn_min_touch_target"
-            android:layout_height="@dimen/btn_min_touch_target"
-            android:layout_gravity="center"
-            android:src="@drawable/ic_equalizer"
-            android:scaleType="center"
-            android:background="@drawable/bg_action_box"
-            android:contentDescription="@string/equalizer"
-            android:tooltipText="@string/equalizer" />
-    </FrameLayout>
-
+    <include layout="@layout/view_np_playback_options" />
 </LinearLayout>
-

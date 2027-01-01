@@ -1,11 +1,9 @@
 package com.psthetech.swara.ui.nowplaying;
 
-import android.app.Dialog;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -13,9 +11,8 @@ import androidx.annotation.Nullable;
 
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 import com.psthetech.swara.R;
-import com.psthetech.swara.ui.theme.DesignTokens;
-import com.psthetech.swara.ui.theme.MorphismThemeManager;
 import com.psthetech.swara.util.SleepTimerManager;
+import com.psthetech.swara.util.TimeFormatter;
 
 /**
  * Sleep Timer bottom sheet dialog.
@@ -48,17 +45,16 @@ public class SleepTimerDialog extends BottomSheetDialogFragment {
 
         SleepTimerManager timer = SleepTimerManager.getInstance();
 
-        DesignTokens tokens = MorphismThemeManager.getInstance().getCurrentTokens();
-        if (tokens != null) {
-            view.setBackgroundColor(tokens.getSurfaceColor());
-            TextView title = view.findViewById(R.id.tvTimerTitle);
-            if (title != null) title.setTextColor(tokens.getTextPrimaryColor());
-            int[] optionIds = {R.id.option15, R.id.option30, R.id.option45, R.id.option60, R.id.optionEndOfSong};
-            for (int id : optionIds) {
-                TextView tv = view.findViewById(id);
-                if (tv != null) tv.setTextColor(tokens.getTextPrimaryColor());
-            }
-        }
+        PlaybackSheetTheme.observe(this, tokens -> {
+            PlaybackSheetTheme.text(view, tokens.getDialogTextColor(), R.id.tvTimerTitle,
+                    R.id.option15, R.id.option30, R.id.option45, R.id.option60, R.id.optionEndOfSong,
+                    R.id.optionExtendTimer);
+            PlaybackSheetTheme.text(view, tokens.getDialogSecondaryTextColor(), R.id.sleep_timer_status);
+            int error = com.google.android.material.color.MaterialColors.getColor(view,
+                    com.google.android.material.R.attr.colorError, tokens.getReadableAccentColor());
+            PlaybackSheetTheme.text(view, error, R.id.optionCancel);
+            view.findViewById(R.id.sleep_timer_divider).setBackgroundColor(tokens.getDividerColor());
+        });
 
         // The playback service pauses via SleepTimerManager.PlaybackHooks; holding a UI
         // callback here would leak this dialog and fail once the UI is gone.
@@ -70,12 +66,27 @@ public class SleepTimerDialog extends BottomSheetDialogFragment {
         setOptionClick(view, R.id.option60, () -> { timer.startTimer(60, finishedListener); dismiss(); });
         setOptionClick(view, R.id.optionEndOfSong, () -> { timer.sleepAfterCurrentSong(finishedListener); dismiss(); });
         setOptionClick(view, R.id.optionCancel, () -> { timer.cancelTimer(); dismiss(); });
+        setOptionClick(view, R.id.optionExtendTimer, () -> timer.extendTimer(15));
 
-        // Show/hide the "cancel timer" option based on whether a timer is active
         View cancelRow = view.findViewById(R.id.optionCancel);
-        if (cancelRow != null) {
-            cancelRow.setVisibility(timer.isActive() ? View.VISIBLE : View.GONE);
-        }
+        View extendRow = view.findViewById(R.id.optionExtendTimer);
+        View divider = view.findViewById(R.id.sleep_timer_divider);
+        TextView status = view.findViewById(R.id.sleep_timer_status);
+        Runnable displayTimer = () -> {
+            boolean active = timer.isActive();
+            Long remaining = timer.getRemainingMs().getValue();
+            cancelRow.setVisibility(active ? View.VISIBLE : View.GONE);
+            divider.setVisibility(active ? View.VISIBLE : View.GONE);
+            status.setVisibility(active ? View.VISIBLE : View.GONE);
+            boolean timed = active && !timer.isSleepAfterSong();
+            extendRow.setVisibility(timed ? View.VISIBLE : View.GONE);
+            extendRow.setEnabled(remaining != null && remaining > 0);
+            if (timed) status.setText(getString(R.string.sleep_timer_active,
+                    TimeFormatter.formatMs(remaining == null ? 0 : remaining)));
+            else if (active) status.setText(R.string.player_sleep_end_active);
+        };
+        timer.getActive().observe(getViewLifecycleOwner(), ignored -> displayTimer.run());
+        timer.getRemainingMs().observe(getViewLifecycleOwner(), ignored -> displayTimer.run());
     }
 
     private void setOptionClick(View root, int viewId, Runnable action) {

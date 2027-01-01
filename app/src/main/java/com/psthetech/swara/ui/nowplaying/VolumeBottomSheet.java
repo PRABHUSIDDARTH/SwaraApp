@@ -22,8 +22,6 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 import com.google.android.material.slider.Slider;
 import com.psthetech.swara.R;
 import com.psthetech.swara.ui.theme.DesignTokens;
-import com.psthetech.swara.ui.theme.MorphismThemeManager;
-import com.psthetech.swara.util.AudioOutputManager;
 
 /**
  * Media (STREAM_MUSIC) volume slider. Stays in sync with the hardware volume keys through a
@@ -83,24 +81,12 @@ public class VolumeBottomSheet extends BottomSheetDialogFragment {
         });
 
         // Output device row -> existing picker. Grab the manager before dismissing.
-        TextView tvDevice = view.findViewById(R.id.tvOutputDeviceName);
-        ImageView ivDevice = view.findViewById(R.id.ivOutputDeviceIcon);
         view.findViewById(R.id.rowOutputDevice).setOnClickListener(v -> {
             FragmentManager fm = getParentFragmentManager();
             dismiss();
             AudioOutputBottomSheet.newInstance().show(fm, AudioOutputBottomSheet.TAG);
         });
-        AudioOutputManager.getInstance(requireContext()).getCurrentOutput()
-                .observe(getViewLifecycleOwner(), device -> {
-                    if (device == null) return;
-                    tvDevice.setText(device.getName());
-                    ivDevice.setImageResource(device.getIconResId());
-                });
-
-        MorphismThemeManager.getInstance().getDesignTokens()
-                .observe(getViewLifecycleOwner(), tokens -> {
-                    if (tokens != null) applyTokens(view, tokens);
-                });
+        PlaybackSheetTheme.observe(this, tokens -> applyTokens(view, tokens));
     }
 
     @Override
@@ -140,16 +126,22 @@ public class VolumeBottomSheet extends BottomSheetDialogFragment {
     }
 
     private void applyTokens(@NonNull View root, @NonNull DesignTokens tokens) {
-        root.setBackground(tokens.createAmbientDrawable());
         ((TextView) root.findViewById(R.id.tvVolumeTitle)).setTextColor(tokens.getTextPrimaryColor());
         ((ImageView) root.findViewById(R.id.btnCloseVolumeSheet)).setColorFilter(tokens.getTextSecondaryColor());
-        ivVolumeIcon.setColorFilter(tokens.getAccentColor());
+        root.findViewById(R.id.volDragPill).setBackgroundTintList(
+                ColorStateList.valueOf(tokens.getTextTertiaryColor()));
+        root.findViewById(R.id.rowOutputDevice).setBackground(new android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(tokens.getSelectedColor()),
+                tokens.createSurfaceVariantDrawable(root.getContext()), null));
+        int accent = tokens.getReadableAccentColor();
+        ivVolumeIcon.setColorFilter(accent);
         tvPercent.setTextColor(tokens.getTextSecondaryColor());
-        slider.setTrackActiveTintList(ColorStateList.valueOf(tokens.getAccentColor()));
-        slider.setThumbTintList(ColorStateList.valueOf(tokens.getAccentColor()));
-        ((TextView) root.findViewById(R.id.tvOutputLabel)).setTextColor(tokens.getTextTertiaryColor());
+        slider.setTrackActiveTintList(ColorStateList.valueOf(accent));
+        slider.setTrackInactiveTintList(ColorStateList.valueOf(tokens.getTextTertiaryColor()));
+        slider.setThumbTintList(ColorStateList.valueOf(accent));
+        ((TextView) root.findViewById(R.id.tvOutputLabel)).setTextColor(tokens.getTextSecondaryColor());
         ((TextView) root.findViewById(R.id.tvOutputDeviceName)).setTextColor(tokens.getTextPrimaryColor());
         ((TextView) root.findViewById(R.id.tvOutputChange)).setTextColor(tokens.getReadableAccentColor());
-        ((ImageView) root.findViewById(R.id.ivOutputDeviceIcon)).setColorFilter(tokens.getAccentColor());
+        ((ImageView) root.findViewById(R.id.ivOutputDeviceIcon)).setColorFilter(accent);
     }
 }

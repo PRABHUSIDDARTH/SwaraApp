@@ -1,19 +1,28 @@
 package com.psthetech.swara.voice;
 
 import android.content.Context;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 
 import com.psthetech.swara.BuildConfig;
+import com.psthetech.swara.data.repository.MusicRepository;
+import com.psthetech.swara.domain.model.Song;
+import com.psthetech.swara.util.ArtistIdentityHelper;
+import com.psthetech.swara.util.TagNoise;
+import com.psthetech.swara.voice.stt.FallbackStt;
 import com.psthetech.swara.voice.stt.MoonshineStt;
 import com.psthetech.swara.voice.stt.SpeechToText;
+import com.psthetech.swara.voice.stt.SystemStt;
 import com.psthetech.swara.voice.stt.WhisperStt;
 
 import ai.onnxruntime.OrtEnvironment;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -48,11 +57,12 @@ public final class VoiceModels {
                             () -> {
                                 String language = app.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
                                         .getString(SPEECH_LANGUAGE, "");
-                                OrtEnvironment env = OrtEnvironment.getEnvironment();
-                                return language.isEmpty()
-                                        ? new MoonshineStt(env, app.getAssets(), MOONSHINE_DIR)
-                                        : new WhisperStt(env, app.getAssets()::open, language,
-                                                value -> android.util.Base64.decode(value, android.util.Base64.DEFAULT));
+                                Callable<SpeechToText> bundled = () -> bundled(app, language);
+                                if (Build.VERSION.SDK_INT >= 33 && SystemStt.isAvailable(app)) {
+                                    return new FallbackStt(
+                                            new SystemStt(app, language, VoiceModels::libraryHints), bundled);
+                                }
+                                return bundled.call();
                             },
                             Executors.newSingleThreadExecutor(r -> {
                                 Thread t = new Thread(r, "voice-models");
@@ -64,6 +74,33 @@ public final class VoiceModels {
             }
         }
         return v;
+    }
+
+    private static SpeechToText bundled(Context app, String language) throws Exception {
+        OrtEnvironment env = OrtEnvironment.getEnvironment();
+        return language.isEmpty()
+                ? new MoonshineStt(env, app.getAssets(), MOONSHINE_DIR)
+                : new WhisperStt(env, app.getAssets()::open, language,
+                        value -> android.util.Base64.decode(value, android.util.Base64.DEFAULT));
+    }
+
+    private static List<String> libraryHints = new ArrayList<>();
+    private static int libraryHintsVersion = -1;
+
+    /** Titles and artists the recogniser should expect to hear. Not to be modified. */
+    public static synchronized List<String> libraryHints() {
+        int version = MusicRepository.getLibraryCacheVersion();
+        if (version == libraryHintsVersion) return libraryHints;
+        Set<String> hints = new LinkedHashSet<>();
+        List<Song> songs = MusicRepository.getCachedLibrarySongs();
+        for (Song song : songs) {
+            hints.add(TagNoise.spokenName(song.getTitle()));
+            hints.add(TagNoise.spokenName(song.getAlbum()));
+        }
+        for (Song song : songs) hints.addAll(ArtistIdentityHelper.extractArtists(song.getArtist()));
+        hints.remove("");
+        libraryHintsVersion = version;
+        return libraryHints = new ArrayList<>(hints);
     }
 
     private enum State { IDLE, LOADING, READY, FAILED }

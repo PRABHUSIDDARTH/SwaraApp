@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.button.MaterialButton xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/btnPlaybackOptions"
+    style="@style/Widget.Swara.Button.Ghost"
+    android:layout_width="0dp"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="8dp"
+    android:layout_weight="1"
+    android:minHeight="@dimen/btn_min_touch_target"
+    android:text="@string/playback_controls_title" />

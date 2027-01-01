@@ -27,34 +27,33 @@
             android:background="@drawable/bg_rounded_gold_alpha" />
 
         <!-- Header Row -->
-        <RelativeLayout
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:gravity="center_vertical"
             android:layout_marginBottom="16dp">
 
             <TextView
                 android:id="@+id/tvEditorHeader"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:text="@string/edit_song_info"
                 android:textSize="18sp"
                 android:fontFamily="sans-serif-medium"
                 android:textStyle="bold"
-                android:layout_alignParentStart="true"
-                android:layout_centerVertical="true" />
+                android:accessibilityHeading="true" />
 
             <ImageView
                 android:id="@+id/btnCloseEditor"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:layout_alignParentEnd="true"
-                android:layout_centerVertical="true"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@drawable/ripple_circle"
                 android:contentDescription="@string/cancel"
-                android:padding="8dp"
+                android:padding="12dp"
                 android:src="@drawable/ic_close" />
 
-        </RelativeLayout>
+        </LinearLayout>
 
         <!-- Song Artwork & Meta Preview Card -->
         <LinearLayout
@@ -85,7 +84,7 @@
                     android:id="@+id/tvPreviewTitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:maxLines="1"
+                    android:maxLines="2"
                     android:ellipsize="end"
                     android:textSize="15sp"
                     android:textStyle="bold" />
@@ -95,7 +94,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:maxLines="1"
+                    android:maxLines="2"
                     android:ellipsize="end"
                     android:textSize="12sp" />
 
@@ -104,7 +103,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:textSize="10sp"
+                    android:textSize="12sp"
                     android:fontFamily="sans-serif-medium"
                     android:textAllCaps="true" />
 
@@ -115,6 +114,7 @@
         <!-- TITLE FIELD -->
         <TextView
             android:id="@+id/lblTitle"
+            android:labelFor="@id/etTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/field_title"
@@ -125,7 +125,8 @@
         <LinearLayout
             android:id="@+id/containerTitle"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:gravity="center_vertical"
             android:paddingHorizontal="12dp"
             android:layout_marginBottom="12dp">
@@ -133,11 +134,12 @@
             <EditText
                 android:id="@+id/etTitle"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:background="@null"
                 android:hint="@string/field_title"
-                android:inputType="textCapWords"
-                android:maxLines="1"
+                android:inputType="textCapWords|textMultiLine"
+                android:maxLines="3"
                 android:textSize="14sp" />
 
         </LinearLayout>

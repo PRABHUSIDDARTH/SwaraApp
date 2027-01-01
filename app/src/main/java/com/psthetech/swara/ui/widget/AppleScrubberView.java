@@ -60,6 +60,7 @@ public class AppleScrubberView extends View {
 
     public void setMax(long max) {
         this.max = Math.max(0, max);
+        progress = this.max == 0 ? 0 : Math.min(progress, this.max);
         invalidate();
     }
 
@@ -105,7 +106,7 @@ public class AppleScrubberView extends View {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int desired = Math.round(32 * density); // generous touch target around the thin track
+        int desired = Math.round(48 * density);
         setMeasuredDimension(getDefaultSize(getSuggestedMinimumWidth(), widthMeasureSpec),
                 resolveSize(desired, heightMeasureSpec));
     }

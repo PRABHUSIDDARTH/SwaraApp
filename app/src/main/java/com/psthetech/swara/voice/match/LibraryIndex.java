@@ -29,8 +29,11 @@ public final class LibraryIndex {
         final MatchKind kind;
         final String key;
         final String display;
+        /** The name without tag noise, to show and to say. */
+        final String shown;
         final String detail;
         final String normalizedName;
+        final String spokenName;
         final String fullKey;
         final List<String> tokens;
         final List<Song> songs;
@@ -38,6 +41,10 @@ public final class LibraryIndex {
         final Set<String> initials;
         /** Merged artists only: token lists of each credit spelling, so "Anirudh" fully matches. */
         List<List<String>> variantTokens = Collections.emptyList();
+        /** Written in Tamil script, whose letters leave k/g, t/d and p/b open. */
+        final boolean tamil;
+        private Entry merged;
+        private String[] sounds;
 
         Entry(MatchKind kind, String key, String display, String detail,
               List<String> tokens, List<Song> songs, Set<String> initials) {
@@ -47,10 +54,44 @@ public final class LibraryIndex {
             this.detail = detail;
             this.normalizedName = IntentParser.normalize(
                     kind == MatchKind.ALBUM ? TagNoise.stripAlbumNoise(display) : display);
+            this.spokenName = kind == MatchKind.ARTIST || kind == MatchKind.PLAYLIST ? normalizedName
+                    : IntentParser.normalize(TagNoise.spokenName(display));
+            this.shown = kind == MatchKind.ARTIST || kind == MatchKind.PLAYLIST || display == null ? display : TagNoise.spokenName(display);
             this.tokens = tokens;
             this.fullKey = String.join(" ", tokens);
             this.songs = songs;
             this.initials = initials;
+            this.tamil = display != null && IndicLatin.containsTamil(display);
+        }
+
+        /** {@link PhoneticKey#consonants} of the name with and without tag noise. Built on first use. */
+        String[] sounds() {
+            String[] s = sounds;
+            if (s == null) {
+                String all = PhoneticKey.consonants(display);
+                String spoken = PhoneticKey.consonants(TagNoise.spokenName(display));
+                sounds = s = all.equals(spoken) ? new String[] {all} : new String[] {spoken, all};
+            }
+            return s;
+        }
+
+        /** This entry with {@link PhoneticKey#merged} keys. Built on the first Tamil comparison. */
+        Entry merged() {
+            Entry m = merged;
+            if (m == null) {
+                m = new Entry(kind, key, display, detail, mergedKeys(tokens), songs, initials);
+                List<List<String>> variants = new ArrayList<>();
+                for (List<String> v : variantTokens) variants.add(mergedKeys(v));
+                m.variantTokens = variants;
+                merged = m;
+            }
+            return m;
+        }
+
+        private static List<String> mergedKeys(List<String> keys) {
+            List<String> out = new ArrayList<>(keys.size());
+            for (String k : keys) out.add(PhoneticKey.merged(k));
+            return out;
         }
     }
 
@@ -59,6 +100,50 @@ public final class LibraryIndex {
 
     private LibraryIndex(List<Entry> entries) {
         this.entries = entries;
+    }
+
+    /** A playlist, or anything else with a name and songs in order. */
+    public static final class SongList {
+        final String key;
+        final List<String> names;
+        final String detail;
+        final List<Song> songs;
+
+        /** @param names what it may be called, the name to show first. */
+        public SongList(@NonNull String key, @NonNull List<String> names, @NonNull String detail,
+                        @NonNull List<Song> songs) {
+            this.key = key;
+            this.names = names;
+            this.detail = detail;
+            this.songs = songs;
+        }
+    }
+
+    /** This library with these playlists as well. */
+    @NonNull
+    public LibraryIndex withLists(@NonNull List<SongList> lists) {
+        List<Entry> all = new ArrayList<>(entries);
+        for (SongList l : lists) {
+            String name = l.names.get(0);
+            Entry e = new Entry(MatchKind.PLAYLIST, l.key, name, l.detail, tokensOf(name), l.songs, Collections.emptySet());
+            List<List<String>> others = new ArrayList<>();
+            for (String other : l.names.subList(1, l.names.size())) others.add(tokensOf(other));
+            e.variantTokens = others;
+            all.add(e);
+        }
+        return new LibraryIndex(all);
+    }
+
+    /** The playlists there are, for when nobody says which. */
+    @NonNull
+    public List<Candidate> lists() {
+        List<Candidate> out = new ArrayList<>();
+        for (Entry e : entries) {
+            if (e.kind == MatchKind.PLAYLIST && !e.songs.isEmpty()) {
+                out.add(new Candidate(e.kind, e.key, e.display, e.detail, 1, e.songs));
+            }
+        }
+        return out;
     }
 
     public boolean isEmpty() {
@@ -101,9 +186,9 @@ public final class LibraryIndex {
         for (Song s : library) {
             if (s == null) continue;
             List<String> t = tokensOf(s.getTitle());
-            entries.add(new Entry(MatchKind.SONG, String.valueOf(s.getId()), s.getTitle(),
+            entries.add(named(new Entry(MatchKind.SONG, String.valueOf(s.getId()), s.getTitle(),
                     s.getArtist() + (s.getAlbum() == null || s.getAlbum().isEmpty() ? "" : " · " + s.getAlbum()),
-                    t, Collections.singletonList(s), Collections.emptySet()));
+                    t, Collections.singletonList(s), Collections.emptySet())));
 
             if (s.getAlbumId() > 0 && !MetadataNormalization.isMissingAlbum(s.getAlbum())) {
                 albums.computeIfAbsent(s.getAlbumId(), k -> new ArrayList<>()).add(s);
@@ -132,8 +217,8 @@ public final class LibraryIndex {
             List<Song> songs = e.getValue();
             String name = songs.get(0).getAlbum();
             List<String> tokens = tokensOf(TagNoise.stripAlbumNoise(name));
-            entries.add(new Entry(MatchKind.ALBUM, String.valueOf(e.getKey()), name,
-                    albumDetail(songs), tokens, songs, Collections.emptySet()));
+            entries.add(named(new Entry(MatchKind.ALBUM, String.valueOf(e.getKey()), name,
+                    albumDetail(songs), tokens, songs, Collections.emptySet())));
         }
 
         for (Map.Entry<String, List<Song>> e : artistSongs.entrySet()) {
@@ -159,6 +244,13 @@ public final class LibraryIndex {
             entries.add(entry);
         }
         return new LibraryIndex(entries);
+    }
+
+    /** Lets a song or album also be asked for by its name without "(feat. ...)" and the like. */
+    private static Entry named(Entry e) {
+        List<String> spoken = tokensOf(TagNoise.spokenName(e.display));
+        if (!spoken.isEmpty() && !spoken.equals(e.tokens)) e.variantTokens = Collections.singletonList(spoken);
+        return e;
     }
 
     /** Group key: initials runs collapse ("a.r." / "a. r." / "AR" -> "ar"); other words keep boundaries. */

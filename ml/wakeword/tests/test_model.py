@@ -9,7 +9,7 @@ def test_param_count_le_250k():
 
 def test_output_shape_and_range():
     m = WakeNet().eval()
-    x = torch.randn(3, 16000).clamp(-1, 1) * 0.3
+    x = torch.randn(3, 24000).clamp(-1, 1) * 0.3
     with torch.no_grad():
         p = m(x)
     assert p.shape == (3,) and p.dtype == torch.float32
@@ -18,9 +18,9 @@ def test_output_shape_and_range():
 
 def test_front_end_matches_reference_log_mel():
     m = WakeNet().eval()
-    x = torch.randn(2, 16000) * 0.1
+    x = torch.randn(2, 24000) * 0.1
     f = m.features(x)
-    assert f.shape == (2, 40, 98)
+    assert f.shape == (2, 40, 148)
     # reference: torch.stft power spectrum, same window, no centering
     spec = torch.stft(x, 400, 160, window=torch.hann_window(400), center=False, return_complex=True)
     power = spec.real ** 2 + spec.imag ** 2
@@ -30,7 +30,7 @@ def test_front_end_matches_reference_log_mel():
 
 def test_trainable_gradients_flow():
     m = WakeNet()
-    out = m(torch.randn(2, 16000) * 0.1)
+    out = m(torch.randn(2, 24000) * 0.1)
     out.sum().backward()
     assert all(p.grad is not None for p in m.parameters())
 

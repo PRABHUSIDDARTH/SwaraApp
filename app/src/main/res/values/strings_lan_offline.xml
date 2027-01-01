@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lan_keep_offline">Keep offline</string>
+    <string name="lan_save_music">Save to Music/Swara</string>
+    <string name="lan_save_folder">Choose a folder</string>
+    <string name="lan_download_connecting">Connecting to the paired library…</string>
+    <string name="lan_download_progress">%1$s downloaded</string>
+    <string name="lan_download_cancelling">Cancelling…</string>
+    <string name="lan_download_cancelled">Download cancelled</string>
+    <string name="lan_download_saved_music">Track saved to Music/Swara</string>
+    <string name="lan_download_saved_folder">Track saved to the selected folder</string>
+    <string name="lan_download_retry">Retry</string>
+    <string name="lan_download_failed">Couldn’t save this track. Check the paired device connection and available storage, or choose a different folder.</string>
+    <string name="lan_download_no_picker">The system folder picker is unavailable.</string>
+    <string name="lan_download_select_tracks">Select tracks</string>
+    <string name="lan_download_track_position">%1$d of %2$d · %3$s</string>
+    <string name="lan_download_batch_saved">Saved %1$d tracks</string>
+    <string name="lan_download_batch_result">Saved %1$d · Failed %2$d · Skipped %3$d</string>
+    <string name="lan_download_more_failures">And %1$d more failed</string>
+</resources>

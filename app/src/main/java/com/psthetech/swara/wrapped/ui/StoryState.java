@@ -36,6 +36,13 @@ public final class StoryState {
         elapsed = 0;
     }
 
+    public void jumpTo(int target) {
+        if (target < 0 || target >= count) return;
+        index = target;
+        elapsed = 0;
+        finished = false;
+    }
+
     public void prev() {
         finished = false;
         if (index > 0) index--;

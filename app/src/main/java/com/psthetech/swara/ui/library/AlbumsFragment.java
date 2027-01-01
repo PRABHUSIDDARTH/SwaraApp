@@ -10,7 +10,6 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.Navigation;
-import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.psthetech.swara.R;
@@ -22,7 +21,6 @@ public class AlbumsFragment extends Fragment implements AlbumAdapter.OnAlbumClic
 
     private LibraryViewModel libraryViewModel;
     private RecyclerView recyclerView;
-    private View layoutEmpty;
     private AlbumAdapter albumAdapter;
 
     @Nullable
@@ -38,10 +36,10 @@ public class AlbumsFragment extends Fragment implements AlbumAdapter.OnAlbumClic
         libraryViewModel = new ViewModelProvider(requireActivity()).get(LibraryViewModel.class);
 
         recyclerView = view.findViewById(R.id.recyclerView);
-        layoutEmpty = view.findViewById(R.id.layoutEmpty);
+        view.findViewById(R.id.headerBar).setVisibility(View.GONE);
 
         albumAdapter = new AlbumAdapter(this);
-        recyclerView.setLayoutManager(new GridLayoutManager(getContext(), getResources().getInteger(R.integer.span_cards)));
+        LibraryCardGrid.attach(recyclerView);
         recyclerView.setAdapter(albumAdapter);
 
         com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance()
@@ -53,16 +51,22 @@ public class AlbumsFragment extends Fragment implements AlbumAdapter.OnAlbumClic
                     if (albumAdapter != null) albumAdapter.notifyDataSetChanged();
                 });
 
-        libraryViewModel.getAlbums().observe(getViewLifecycleOwner(), albums -> {
-            if (albums == null || albums.isEmpty()) {
-                if (layoutEmpty != null) layoutEmpty.setVisibility(View.VISIBLE);
-                recyclerView.setVisibility(View.GONE);
-            } else {
-                if (layoutEmpty != null) layoutEmpty.setVisibility(View.GONE);
-                recyclerView.setVisibility(View.VISIBLE);
-                albumAdapter.submitList(albums);
-            }
+        var items = libraryViewModel.getAlbums();
+        var loading = libraryViewModel.getIsLoadingAlbums();
+        var failed = libraryViewModel.getAlbumLoadFailed();
+        Runnable render = () -> {
+            var current = items.getValue();
+            LibraryCardGrid.render(view, current == null || current.isEmpty(),
+                    Boolean.TRUE.equals(loading.getValue()), Boolean.TRUE.equals(failed.getValue()),
+                    R.string.library_no_albums, libraryViewModel::loadAlbums);
+        };
+        items.observe(getViewLifecycleOwner(), values -> {
+            albumAdapter.submitList(values);
+            render.run();
         });
+        loading.observe(getViewLifecycleOwner(), ignored -> render.run());
+        failed.observe(getViewLifecycleOwner(), ignored -> render.run());
+
     }
 
     @Override

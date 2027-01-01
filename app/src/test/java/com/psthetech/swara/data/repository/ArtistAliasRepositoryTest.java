@@ -90,4 +90,24 @@ public class ArtistAliasRepositoryTest {
         r.clearOverride("a");
         assertTrue(dao.rows.isEmpty());
     }
+
+    /** The artist list reloads the library whenever a new version is published. */
+    @Test
+    public void reloadingTheLibraryOnEachVersionComesToRest() {
+        library.add(song(1, "Anirudh", 10));
+        library.add(song(2, "Anirudh Ravichander", 10));
+        java.util.ArrayDeque<Runnable> tasks = new java.util.ArrayDeque<>();
+        ArtistAliasRepository[] r = new ArtistAliasRepository[1];
+        AtomicInteger publishes = new AtomicInteger();
+        r[0] = new ArtistAliasRepository(dao, () -> new ArrayList<>(library), libVersion::get, tasks::add, v -> {
+            publishes.incrementAndGet();
+            libVersion.incrementAndGet();
+            r[0].resolver();
+        }, null);
+        r[0].resolver();
+        for (int i = 0; i < 20 && !tasks.isEmpty(); i++) tasks.remove().run();
+        assertTrue(tasks.isEmpty());
+        assertEquals(1, publishes.get());
+        assertEquals(key("Anirudh Ravichander"), r[0].resolver().resolve(key("Anirudh")));
+    }
 }

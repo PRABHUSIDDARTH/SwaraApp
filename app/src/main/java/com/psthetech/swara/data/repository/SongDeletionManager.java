@@ -110,6 +110,15 @@ public class SongDeletionManager {
         }
     }
 
+    /** One system prompt covering every song. */
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
+    public IntentSenderRequest batchDeleteRequest(java.util.List<Song> songs) {
+        java.util.List<Uri> uris = new java.util.ArrayList<>();
+        for (Song song : songs) uris.add(ArtworkRepository.getSongUri(song.getId()));
+        PendingIntent pi = MediaStore.createDeleteRequest(context.getContentResolver(), uris);
+        return new IntentSenderRequest.Builder(pi.getIntentSender()).build();
+    }
+
     /**
      * Called after system delete prompt (createDeleteRequest) completes successfully.
      */

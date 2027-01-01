@@ -42,6 +42,36 @@ public class WrappedStatsEngineTest {
     }
 
     @Test
+    public void yearlyStoryPreservesFirstDayRankDetailsAndAlignedComparison() throws Exception {
+        Period period = Period.yearToDate(2024, 20240229);
+        List<DailyRow> in = Arrays.asList(d(20240229, 2, 1_800_000), d(20240102, 1, 300_000),
+                d(20240102, 2, 60_000), d(20240301, 2, 1_800_000));
+        List<DailyRow> before = Arrays.asList(d(20230228, 1, 120_000), d(20230301, 1, 500_000));
+        WrappedStats stats = WrappedStatsEngine.compute(period, in, before, Collections.emptyList(),
+                songs(1L, "A", 2L, 2L, "B", 3L), Collections.emptyMap());
+        WrappedStats restored = WrappedStats.fromJson(stats.toJson());
+        assertEquals(1, restored.openingSongId);
+        assertEquals(20240102, restored.openingDay);
+        assertEquals(Arrays.asList(360_000L, 1_800_000L), restored.monthMs);
+        assertEquals(120_000, restored.previousYearMs);
+        assertEquals(Arrays.asList(1_860_000L, 300_000L), restored.topArtistMs);
+        WrappedStats.TrackDetail top = restored.topTrackDetails.get(2L);
+        assertEquals(1_860_000, top.playedMs);
+        assertEquals(2, top.plays);
+        assertEquals(20240102, top.firstDayInPeriod);
+
+        org.json.JSONObject old = new org.json.JSONObject(stats.toJson());
+        for (String key : Arrays.asList("openingSongId", "openingDay", "monthMs", "previousYearMs",
+                "topArtistMs", "trackDetails")) old.remove(key);
+        old.put("v", 1);
+        WrappedStats legacy = WrappedStats.fromJson(old.toString());
+        assertEquals(stats.topSongIds, legacy.topSongIds);
+        assertEquals(-1, legacy.openingSongId);
+        assertEquals(Collections.emptyList(), legacy.monthMs);
+        assertEquals(Collections.emptyMap(), legacy.topTrackDetails);
+    }
+
+    @Test
     public void topSongs_tiesBySongId() {
         WrappedStats w = run(Arrays.asList(d(20261001, 5, 1000), d(20261001, 3, 1000), d(20261001, 9, 5000)),
                 Collections.emptyList(), Collections.emptyList(), songs(5L, "A", 1L, 3L, "A", 1L, 9L, "B", 2L),
@@ -137,6 +167,24 @@ public class WrappedStatsEngineTest {
         assertEquals(2, w.mostRepeatedSongId);
         assertEquals(1, w.mostSkippedSongId);
         assertEquals(3, w.mostRepeatedCount);
+    }
+
+    @Test
+    public void topSongCanShowItsEarlyExitsAlongsideStarts() throws Exception {
+        DailyRow frequent = new DailyRow(20261001, 1, 1_200_000, 25, 20, 5, 0, 0);
+        DailyRow occasional = new DailyRow(20261001, 2, 30_000, 4, 0, 4, 0, 0);
+        WrappedStats stats = run(Arrays.asList(frequent, occasional), Collections.emptyList(),
+                Collections.emptyList(), songs(1L, "A", 1L, 2L, "B", 2L), Collections.emptyMap());
+        WrappedStats restored = WrappedStats.fromJson(stats.toJson());
+        assertEquals(Long.valueOf(1), restored.topSongIds.get(0));
+        assertEquals(1, restored.mostSkippedSongId);
+        assertEquals(5, restored.mostSkippedCount);
+        assertEquals(25, restored.mostSkippedStarts);
+
+        org.json.JSONObject old = new org.json.JSONObject(stats.toJson());
+        old.remove("mostSkippedCount");
+        old.remove("mostSkippedStarts");
+        assertEquals(-1, WrappedStats.fromJson(old.toString()).mostSkippedCount);
     }
 
     @Test

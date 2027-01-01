@@ -1,4 +1,4 @@
-"""Training-example mixing: clip + background -> one 1.0 s window as the detector sees it."""
+"""Training-example mixing: clip + background -> one 1.5 s window as the detector sees it."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -7,8 +7,8 @@ import numpy as np
 from scipy.signal import butter, fftconvolve, sosfilt
 
 SR = 16000
-WINDOW = 16000
-END_SLACK = 3200  # the clip ends within the last 200 ms of the window
+WINDOW = 24000    # a slow "Hey Swara" lasts over a second
+END_SLACK = 8000  # the clip ends within the last 500 ms: six hops in which the detector may fire
 
 
 @dataclass(frozen=True)
@@ -65,10 +65,10 @@ def _background_window(background: np.ndarray, rng: np.random.Generator) -> np.n
 def make_example(clip: np.ndarray, background: np.ndarray, snr_db: float,
                  rng: np.random.Generator, cfg: "MixConfig | dict | None" = None, *,
                  return_parts: bool = False):
-    """Mix `clip` over `background` into a float32 window of 16000 samples.
+    """Mix `clip` over `background` into a float32 window of WINDOW samples.
 
     `cfg` (a MixConfig or the mix: dict of configs/base.yaml) supplies reverb_p, cheap_mic_p,
-    cheap_mic_band_hz and gain_db. The clip is placed so it ends in the last 200 ms of the window;
+    cheap_mic_band_hz and gain_db. The clip is placed so it ends in the last END_SLACK samples of the window;
     its head is trimmed only when it is longer than the window. SNR is measured over the span the
     clip occupies (after reverb / cheap-mic filtering), so it holds to the requested value; a
     random gain is then applied to the whole mix, kept within +-1.

@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <!-- Opt-in "Hey Swara": listening with the screen off -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <!-- Post notifications (Android 13+) for the media notification -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -29,6 +31,9 @@
 
     <!-- Package visibility (Android 11+): find share targets for song files and share cards -->
     <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
         <package android:name="com.instagram.android" />
@@ -70,6 +75,7 @@
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
+            android:windowSoftInputMode="adjustResize"
             tools:ignore="ExportedActivity"
             android:theme="@style/Theme.SwaraLauncher">
             <intent-filter>
@@ -113,6 +119,12 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+
+        <service
+            android:name=".voice.wake.WakeWordService"
+            android:exported="false"
+            android:foregroundServiceType="microphone"
+            tools:targetApi="33" />
 
         <service
             android:name=".ui.sharing.PhoneSharingService"

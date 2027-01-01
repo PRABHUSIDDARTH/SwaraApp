@@ -29,6 +29,8 @@ public class DesignTokens {
     @ColorInt private final int primaryContainerColor;
     @ColorInt private final int secondaryColor;
     @ColorInt private final int accentColor;
+    @ColorInt private final int readableAccentColor;
+    @ColorInt private final int buttonTextColor;
 
     @ColorInt private final int textPrimaryColor;
     @ColorInt private final int textSecondaryColor;
@@ -100,6 +102,16 @@ public class DesignTokens {
             this.selectedColor = withAlpha(accent, 0x1F);
             this.overlayColor = Color.parseColor("#CCF2F2F7");
         }
+        int surface = isNightMode ? surfaceElevatedColor : surfaceVariantColor;
+        int target = isNightMode ? Color.WHITE : Color.BLACK;
+        int candidate = accentColor;
+        for (int step = 1; step <= 20
+                && androidx.core.graphics.ColorUtils.calculateContrast(candidate, surface) < 4.5; step++) {
+            candidate = mix(accentColor, target, step / 20f);
+        }
+        readableAccentColor = candidate;
+        buttonTextColor = androidx.core.graphics.ColorUtils.calculateContrast(Color.WHITE, accentColor) >= 4.5
+                ? Color.WHITE : Color.BLACK;
     }
 
     /** One accent per theme; light values are tuned for >= 4.5:1 on white. */
@@ -286,46 +298,14 @@ public class DesignTokens {
         return getReadableAccentColor();
     }
 
-    /**
-     * A readable foreground variant of the accent color.
-     * In light mode, some accent colors (e.g. pale champagne gold) have insufficient contrast
-     * on light surfaces, so we dynamically darken the hue while preserving its color theme identity.
-     * In dark mode the accent is vibrant and readable as-is.
-     */
+    /** Accent foreground with at least 4.5:1 contrast against the palette's raised surface. */
     public int getReadableAccentColor() {
-        if (isNightMode) {
-            return accentColor;
-        }
-        // For light mode: ensure >= 4.5:1 WCAG AA contrast against light surfaces
-        double r = android.graphics.Color.red(accentColor) / 255.0;
-        double g = android.graphics.Color.green(accentColor) / 255.0;
-        double b = android.graphics.Color.blue(accentColor) / 255.0;
-        double lr = (r <= 0.03928) ? r / 12.92 : Math.pow((r + 0.055) / 1.055, 2.4);
-        double lg = (g <= 0.03928) ? g / 12.92 : Math.pow((g + 0.055) / 1.055, 2.4);
-        double lb = (b <= 0.03928) ? b / 12.92 : Math.pow((b + 0.055) / 1.055, 2.4);
-        double l1 = 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
-        double contrast = 1.05 / (l1 + 0.05);
-
-        if (contrast < 5.2) {
-            float[] hsv = new float[3];
-            android.graphics.Color.colorToHSV(accentColor, hsv);
-            hsv[2] = Math.min(hsv[2], 0.34f); // Darken value to guarantee >= 4.5:1 across all tinted light backgrounds
-            hsv[1] = Math.max(hsv[1], 0.75f); // Rich theme saturation
-            return android.graphics.Color.HSVToColor(hsv);
-        }
-        return accentColor;
+        return readableAccentColor;
     }
 
-    /**
-     * Text color to use on accent-colored button backgrounds.
-     * Dark text for light-accent buttons; white for dark-accent buttons.
-     */
+    /** Contrasting text or icon on a solid accent-colored control. */
     public int getButtonTextColor() {
-        double lum = (0.299 * android.graphics.Color.red(accentColor)
-                + 0.587 * android.graphics.Color.green(accentColor)
-                + 0.114 * android.graphics.Color.blue(accentColor)) / 255.0;
-        return lum > 0.55 ? android.graphics.Color.parseColor("#1A1A1A")
-                : android.graphics.Color.WHITE;
+        return buttonTextColor;
     }
 
     public int getCornerRadiusDp() {

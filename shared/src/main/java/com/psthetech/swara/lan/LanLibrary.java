@@ -77,6 +77,8 @@ public final class LanLibrary {
         default String details() throws IOException { return null; }
         /** Applies one playlist operation (JSON) and returns all playlists, or null if unsupported. */
         default String playlists(String operation) throws IOException { return null; }
+        /** Called when a paired device's request starts; the returned action runs when it ends. */
+        default Runnable busy() { return () -> {}; }
         default boolean play(String id, long positionMs) throws IOException { return false; }
         default boolean playFrom(Peer peer, Track track, long positionMs) throws IOException { return false; }
     }
@@ -171,7 +173,8 @@ public final class LanLibrary {
 
         private void handle(SSLSocket socket, Source source) {
             try (SSLSocket remote = socket) {
-                remote.setSoTimeout(5000);
+                // A phone on a dozing radio can stall for several seconds mid-request.
+                remote.setSoTimeout(15000);
                 DataInputStream in = new DataInputStream(remote.getInputStream());
                 DataOutputStream out = new DataOutputStream(remote.getOutputStream());
                 if (in.readInt() != MAGIC) return;
@@ -197,58 +200,73 @@ public final class LanLibrary {
                     if (request != STREAM && request != ARTWORK) return;
                     String id = in.readUTF();
                     if (!allows(candidate, id)) return;
-                    if (request == STREAM) sendStream(source, id, in.readLong(), in.readLong(), out);
-                    else sendArtwork(source, id, out);
-                    out.flush();
+                    Runnable done = source.busy();
+                    try {
+                        if (request == STREAM) sendStream(source, id, in.readLong(), in.readLong(), out);
+                        else sendArtwork(source, id, out);
+                        out.flush();
+                    } finally {
+                        done.run();
+                    }
                     return;
                 }
-                if (request == CATALOG) {
-                    sendTracks(out, source.tracks());
-                } else if (request == SIMILAR) {
-                    sendTracks(out, source.similar(in.readUTF()));
-                } else if (request == AUDIO) {
-                    sendAudio(source, in.readUTF(), out);
-                } else if (request == STREAM) {
-                    String id = in.readUTF();
-                    sendStream(source, id, in.readLong(), in.readLong(), out);
-                } else if (request == ARTWORK) {
-                    sendArtwork(source, in.readUTF(), out);
-                } else if (request == PLAY_HERE) {
-                    out.writeBoolean(source.play(in.readUTF(), Math.max(0, in.readLong())));
-                } else if (request == SYNC_LISTENING) {
-                    String reply = source.syncListening(readText(in));
-                    writeText(out, reply == null ? "" : reply);
-                } else if (request == DETAILS) {
-                    String reply = source.details();
-                    writeText(out, reply == null ? "" : reply);
-                } else if (request == PLAYLISTS) {
-                    String reply = source.playlists(readText(in));
-                    writeText(out, reply == null ? "" : reply);
-                } else if (request == REMOTE_PLAYER) {
-                    int action = (int) in.readLong();
-                    String state = source.player(action, in.readLong());
-                    writeText(out, state == null ? "" : state);
-                } else if (request == PLAY_FROM_PEER) {
-                    long position = Math.max(0, in.readLong());
-                    String host = in.readUTF();
-                    byte[] pin = new byte[32];
-                    byte[] token = new byte[32];
-                    in.readFully(pin);
-                    in.readFully(token);
-                    Track track = new Track(in.readUTF(), in.readUTF());
-                    if (!host.equals(remote.getInetAddress().getHostAddress())) {
-                        out.writeBoolean(false);
-                    } else {
-                        Peer peer = new Peer(Peer.parseAddress(host), token, pin, true);
-                        out.writeBoolean(source.playFrom(peer, track, position));
-                    }
+                Runnable done = source.busy();
+                try {
+                    answer(source, remote, request, in, out);
+                } finally {
+                    done.run();
                 }
-                out.flush();
             } catch (IOException | GeneralSecurityException | RuntimeException ignored) {
                 // An interrupted or invalid peer request ends its connection.
             } finally {
                 active.remove(socket);
             }
+        }
+
+        private void answer(Source source, SSLSocket remote, int request, DataInputStream in, DataOutputStream out)
+                throws IOException, GeneralSecurityException {
+            if (request == CATALOG) {
+                sendTracks(out, source.tracks());
+            } else if (request == SIMILAR) {
+                sendTracks(out, source.similar(in.readUTF()));
+            } else if (request == AUDIO) {
+                sendAudio(source, in.readUTF(), out);
+            } else if (request == STREAM) {
+                String id = in.readUTF();
+                sendStream(source, id, in.readLong(), in.readLong(), out);
+            } else if (request == ARTWORK) {
+                sendArtwork(source, in.readUTF(), out);
+            } else if (request == PLAY_HERE) {
+                out.writeBoolean(source.play(in.readUTF(), Math.max(0, in.readLong())));
+            } else if (request == SYNC_LISTENING) {
+                String reply = source.syncListening(readText(in));
+                writeText(out, reply == null ? "" : reply);
+            } else if (request == DETAILS) {
+                String reply = source.details();
+                writeText(out, reply == null ? "" : reply);
+            } else if (request == PLAYLISTS) {
+                String reply = source.playlists(readText(in));
+                writeText(out, reply == null ? "" : reply);
+            } else if (request == REMOTE_PLAYER) {
+                int action = (int) in.readLong();
+                String state = source.player(action, in.readLong());
+                writeText(out, state == null ? "" : state);
+            } else if (request == PLAY_FROM_PEER) {
+                long position = Math.max(0, in.readLong());
+                String host = in.readUTF();
+                byte[] pin = new byte[32];
+                byte[] token = new byte[32];
+                in.readFully(pin);
+                in.readFully(token);
+                Track track = new Track(in.readUTF(), in.readUTF());
+                if (!host.equals(remote.getInetAddress().getHostAddress())) {
+                    out.writeBoolean(false);
+                } else {
+                    Peer peer = new Peer(Peer.parseAddress(host), token, pin, true);
+                    out.writeBoolean(source.playFrom(peer, track, position));
+                }
+            }
+            out.flush();
         }
 
         private static void sendStream(Source source, String id, long offset, long count, DataOutputStream out)
@@ -408,6 +426,7 @@ public final class LanLibrary {
         private final byte[] pin;
         private final SSLContext tls;
         private final boolean streamOnly;
+        private int connectTimeoutMs = 10000;
 
         private Peer(InetSocketAddress endpoint, byte[] secret, byte[] expected, boolean streamOnly)
                 throws GeneralSecurityException {
@@ -440,10 +459,25 @@ public final class LanLibrary {
             }
         }
 
+        /** Checks the address format and local-network range without opening a connection. */
+        public static boolean isValidAddress(String address) {
+            try {
+                parseAddress(address.trim());
+                return true;
+            } catch (IOException invalid) {
+                return false;
+            }
+        }
+
         /** Everything needed to reconnect. Contains the secret: store it privately. */
         public String save() {
             if (streamOnly) throw new IllegalStateException("A single-track grant cannot be saved.");
             return endpoint.getAddress().getHostAddress() + " " + hex(secret) + " " + hex(pin);
+        }
+
+        /** Public certificate identity for recognizing a freshly paired device. */
+        public String recoveryIdentity() {
+            return hex(pin);
         }
 
         /** Restores a saved pairing, optionally at a new address. Only the pinned device is trusted. */
@@ -451,6 +485,12 @@ public final class LanLibrary {
             String[] parts = saved.trim().split(" ");
             if (parts.length != 3) throw new IOException("Saved pairing is unreadable.");
             return new Peer(parseAddress(address == null ? parts[0] : address), unhex(parts[1]), unhex(parts[2]), false);
+        }
+
+        /** Shortens the wait for an answer, for scanning many addresses. */
+        public Peer connectWithin(int milliseconds) {
+            connectTimeoutMs = milliseconds;
+            return this;
         }
 
         private static String hex(byte[] bytes) {
@@ -643,7 +683,7 @@ public final class LanLibrary {
             SSLSocket socket = (SSLSocket) tls.getSocketFactory().createSocket();
             try {
                 if (local != null) socket.bind(new InetSocketAddress(local, 0));
-                socket.connect(endpoint, 5000);
+                socket.connect(endpoint, connectTimeoutMs);
                 socket.setSoTimeout(kind == SIMILAR ? 120000 : 20000);
                 socket.startHandshake();
                 DataOutputStream out = new DataOutputStream(socket.getOutputStream());

@@ -116,6 +116,28 @@ public class MusicRepository {
         this.context = context.getApplicationContext();
     }
 
+    /** Discover completed link imports, including files saved before the Downloads page existed. */
+    @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.Q)
+    public void loadLinkDownloads(Callback<List<Song>> callback) {
+        SwaraApplication.getInstance().getIoExecutor().execute(() -> {
+            try {
+                String displayName = MediaStore.Audio.Media.DISPLAY_NAME;
+                String selection = MediaStore.Audio.Media.RELATIVE_PATH + " = ? AND "
+                        + MediaStore.Audio.Media.OWNER_PACKAGE_NAME + " = ? AND "
+                        + MediaStore.Audio.Media.IS_PENDING + " = 0 AND ("
+                        + displayName + " GLOB ? OR " + displayName + " GLOB ?)";
+                String id = "*[[]???????????[]]";
+                List<Song> downloads = querySongs(selection, new String[]{
+                        android.os.Environment.DIRECTORY_MUSIC + "/Swara/", context.getPackageName(),
+                        id + ".mp3", id + " ([0-9]*).mp3"},
+                        MediaStore.Audio.Media.DATE_ADDED + " DESC, " + MediaStore.Audio.Media._ID + " DESC");
+                mainHandler.post(() -> callback.onResult(downloads));
+            } catch (RuntimeException failure) {
+                mainHandler.post(() -> callback.onError("Downloads unavailable"));
+            }
+        });
+    }
+
     /** Short clips are hidden unless the user turned that off in Settings. */
     private long minDurationMs() {
         return com.psthetech.swara.data.preference.LibraryPreferences.minDurationMs(context);

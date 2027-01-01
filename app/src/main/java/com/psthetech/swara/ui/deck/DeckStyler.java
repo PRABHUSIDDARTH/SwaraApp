@@ -1,5 +1,6 @@
 package com.psthetech.swara.ui.deck;
 
+import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 import android.view.ViewGroup;
@@ -9,6 +10,7 @@ import android.widget.TextView;
 import androidx.annotation.IdRes;
 import androidx.annotation.NonNull;
 
+import com.google.android.material.button.MaterialButton;
 import com.psthetech.swara.R;
 import com.psthetech.swara.ui.theme.DesignTokens;
 
@@ -16,7 +18,7 @@ import com.psthetech.swara.ui.theme.DesignTokens;
 public final class DeckStyler {
 
     private static final int[] HEADER_ICONS = {
-            R.id.btnCollapse, R.id.btnShareCard, R.id.btnShare, R.id.btnQueue, R.id.btnFavorite};
+            R.id.btnCollapse, R.id.btnQueue, R.id.btnFavorite};
 
     private DeckStyler() { }
 
@@ -30,6 +32,10 @@ public final class DeckStyler {
         text(root, R.id.tvTitle, p.text);
         text(root, R.id.tvArtist, p.accentText);
         text(root, R.id.tvAlbum, p.textTertiary);
+        text(root, R.id.npPlaybackStatus, p.textSecondary);
+        text(root, R.id.npKaraokeStatus, p.textSecondary);
+        tintButton(root.findViewById(R.id.btnNowPlayingLyrics), p);
+        tintButton(root.findViewById(R.id.btnPlaybackOptions), p);
         for (int id : HEADER_ICONS) {
             ImageView icon = root.findViewById(id);
             if (icon != null) icon.setColorFilter(p.textSecondary);
@@ -47,6 +53,13 @@ public final class DeckStyler {
             play.setColorFilter(p.onAccent);
         }
         return p;
+    }
+
+    private static void tintButton(@androidx.annotation.Nullable MaterialButton button, DeckPalette palette) {
+        if (button == null) return;
+        button.setTextColor(palette.text);
+        button.setStrokeColor(ColorStateList.valueOf(palette.textTertiary));
+        button.setRippleColor(ColorStateList.valueOf(DeckPalette.alpha(palette.text, 40)));
     }
 
     /** The readout window and every Deck view under {@code root}. */

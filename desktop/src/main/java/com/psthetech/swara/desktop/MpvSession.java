@@ -24,20 +24,24 @@ final class MpvSession {
     private final Path socketDirectory;
     final Process process;
 
-    MpvSession(Path audio, int volume, String equalizer, double startSeconds) throws IOException {
-        this(audio.toString(), volume, equalizer, startSeconds);
+    MpvSession(Path audio, int volume, String equalizer, double startSeconds, double playbackSpeed) throws IOException {
+        this(audio.toString(), volume, equalizer, startSeconds, playbackSpeed);
     }
 
-    MpvSession(String audio, int volume, String equalizer, double startSeconds) throws IOException {
+    MpvSession(String audio, int volume, String equalizer, double startSeconds, double playbackSpeed) throws IOException {
         socketDirectory = WINDOWS ? null : Files.createTempDirectory("swara-mpv-");
         endpoint = WINDOWS ? "\\\\.\\pipe\\swara-" + UUID.randomUUID()
                 : socketDirectory.resolve("player").toString();
         var command = new java.util.ArrayList<>(java.util.List.of("mpv", "--no-config", "--load-scripts=no", "--no-video",
                 "--terminal=no", "--no-input-terminal", "--replaygain=track", "--audio-display=no", "--access-references=no",
-                "--input-ipc-server=" + endpoint, "--volume=" + volume));
+                "--input-ipc-server=" + endpoint, "--volume=" + volume, "--speed=" + playbackSpeed));
         if (audio.startsWith("http://127.0.0.1:")) {
-            command.add("--demuxer-readahead-secs=2");
-            command.add("--cache-secs=2");
+            // Fetch the whole song at once so a stall on Wi-Fi is not heard and the phone can sleep.
+            command.add("--cache=yes");
+            command.add("--cache-secs=3600");
+            command.add("--demuxer-readahead-secs=3600");
+            command.add("--demuxer-max-bytes=256MiB");
+            command.add("--ytdl=no");
         }
         if (startSeconds > 0) command.add("--start=" + startSeconds);
         if (!equalizer.isEmpty()) command.add("--af=" + equalizer);
@@ -58,6 +62,16 @@ final class MpvSession {
     void stop() { process.destroy(); }
 
     Object request(Object... args) throws IOException {
+        return response(args).opt("data");
+    }
+
+    void setSpeed(double value) throws IOException {
+        if (!"success".equals(response("set_property", "speed", value).optString("error"))) {
+            throw new IOException("mpv did not apply playback speed.");
+        }
+    }
+
+    private JSONObject response(Object... args) throws IOException {
         String msg = new JSONObject().put("command", new JSONArray(args)).put("request_id", 1) + "\n";
         byte[] request = msg.getBytes(StandardCharsets.UTF_8);
         if (WINDOWS) {
@@ -67,7 +81,7 @@ final class MpvSession {
                 while ((line = pipe.readLine()) != null) {
                     JSONObject response = new JSONObject(new String(line.getBytes(StandardCharsets.ISO_8859_1),
                             StandardCharsets.UTF_8));
-                    if (response.optInt("request_id") == 1) return response.opt("data");
+                    if (response.optInt("request_id") == 1) return response;
                 }
             }
         } else {
@@ -79,7 +93,7 @@ final class MpvSession {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     JSONObject response = new JSONObject(line);
-                    if (response.optInt("request_id") == 1) return response.opt("data");
+                    if (response.optInt("request_id") == 1) return response;
                 }
             }
         }

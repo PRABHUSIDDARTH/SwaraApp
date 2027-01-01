@@ -1,5 +1,6 @@
 import com.android.build.api.artifact.SingleArtifact
 import javax.xml.parsers.DocumentBuilderFactory
+import java.security.MessageDigest
 
 plugins {
     alias(libs.plugins.android.application)
@@ -16,6 +17,44 @@ if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
 }
 
+// The Android wrapper supplies Python, QuickJS and FFmpeg. Pin the extractor independently.
+def ytDlpVersion = '2026.12.12'
+def ytDlpRelease = configurations.create('ytDlpRelease') {
+    canBeConsumed = false
+    transitive = false
+}
+dependencies.add(ytDlpRelease.name, "org.yt-dlp:yt-dlp:${ytDlpVersion}@zip")
+
+abstract class StageYtDlpTask extends DefaultTask {
+    @InputFiles
+    @PathSensitive(PathSensitivity.NONE)
+    abstract ConfigurableFileCollection getReleaseFiles()
+
+    @Input
+    abstract Property<String> getChecksum()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDirectory()
+
+    @TaskAction
+    void stage() {
+        byte[] contents = releaseFiles.singleFile.bytes
+        String actual = MessageDigest.getInstance('SHA-256').digest(contents).encodeHex().toString()
+        if (actual != checksum.get()) throw new GradleException('Unexpected SHA-256 for yt-dlp')
+
+        // This app resource takes precedence over youtubedl-android's older copy.
+        File bundled = outputDirectory.file('raw/ytdlp').get().asFile
+        bundled.parentFile.mkdirs()
+        bundled.bytes = contents
+    }
+}
+
+def stageYtDlp = tasks.register('stageYtDlp', StageYtDlpTask) {
+    releaseFiles.from(ytDlpRelease)
+    checksum.set('64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf')
+    outputDirectory.set(layout.buildDirectory.dir('generated/ytDlp/res'))
+}
+
 android {
     namespace 'com.psthetech.swara'
     compileSdk 36
@@ -26,6 +65,7 @@ android {
         targetSdk 36
         versionCode 3
         versionName "2.1"
+        buildConfigField 'String', 'YT_DLP_VERSION', '"' + ytDlpVersion + '"'
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
@@ -79,6 +119,10 @@ android {
     androidResources {
         noCompress 'onnx'
     }
+    packaging {
+        // yt-dlp launches the bundled Python, QuickJS and FFmpeg executables from nativeLibraryDir.
+        jniLibs.useLegacyPackaging = true
+    }
 }
 
 // ===== Manifest privacy check =====
@@ -93,6 +137,7 @@ def allowedPermissions = [
         'android.permission.FOREGROUND_SERVICE',
         'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
         'android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE',
+        'android.permission.FOREGROUND_SERVICE_MICROPHONE',
         'android.permission.CHANGE_NETWORK_STATE',
         'android.permission.POST_NOTIFICATIONS',
         'android.permission.RECORD_AUDIO',
@@ -154,6 +199,7 @@ def verifyAllManifests = tasks.register('verifyMergedManifests') {
 
 androidComponents {
     onVariants(selector().all()) { variant ->
+        variant.sources.res.addGeneratedSourceDirectory(stageYtDlp, { it.outputDirectory })
         def suffix = variant.name.capitalize()
         def verify = tasks.register("verify${suffix}MergedManifest", VerifyManifestPrivacyTask) {
             mergedManifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST.INSTANCE))
@@ -193,6 +239,9 @@ dependencies {
     // Korokae v2: ONNX Runtime (MIT) executes our own vocal-removal model on device
     implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.31.1'
     implementation 'org.bouncycastle:bcprov-jdk18on:1.80'
+
+    implementation 'io.github.junkfood02.youtubedl-android:library:0.18.1'
+    implementation 'io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1'
 
     // Media3 / ExoPlayer
     implementation libs.media3.exoplayer

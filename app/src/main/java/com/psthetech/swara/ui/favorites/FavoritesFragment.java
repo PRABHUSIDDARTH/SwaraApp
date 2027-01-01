@@ -15,6 +15,9 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.psthetech.swara.R;
 import com.psthetech.swara.domain.model.Song;
+import com.psthetech.swara.data.repository.ShuffleEngine;
+import androidx.navigation.Navigation;
+import com.psthetech.swara.ui.selection.SongSelection;
 import com.psthetech.swara.ui.adapter.SongAdapter;
 import com.psthetech.swara.ui.viewmodel.FavoritesViewModel;
 import com.psthetech.swara.ui.viewmodel.PlaybackViewModel;
@@ -34,6 +37,7 @@ public class FavoritesFragment extends Fragment implements SongAdapter.Listener 
     private View btnPlayAllFavorites;
     private View btnShuffleFavorites;
     private SongAdapter songAdapter;
+    private List<Song> lastShuffle;
 
     @Nullable
     @Override
@@ -56,6 +60,9 @@ public class FavoritesFragment extends Fragment implements SongAdapter.Listener 
         songAdapter = new SongAdapter(this);
         recyclerView.setLayoutManager(new androidx.recyclerview.widget.GridLayoutManager(getContext(), getResources().getInteger(R.integer.span_rows)));
         recyclerView.setAdapter(songAdapter);
+        SongSelection selection = new SongSelection(this,
+                () -> songAdapter.getCurrentList(), () -> songAdapter.notifyDataSetChanged());
+        songAdapter.setSelection(selection, true);
 
         if (btnPlayAllFavorites != null) {
             btnPlayAllFavorites.setOnClickListener(v -> {
@@ -70,13 +77,14 @@ public class FavoritesFragment extends Fragment implements SongAdapter.Listener 
             btnShuffleFavorites.setOnClickListener(v -> {
                 List<Song> songs = songAdapter.getCurrentList();
                 if (songs != null && !songs.isEmpty()) {
-                    if (!Boolean.TRUE.equals(playbackViewModel.getShuffleEnabled().getValue())) {
-                        playbackViewModel.toggleShuffle();
-                    }
-                    playbackViewModel.playSongs(songs, 0);
+                    lastShuffle = ShuffleEngine.shuffleSongs(songs, lastShuffle);
+                    playbackViewModel.playSongs(lastShuffle, 0);
                 }
             });
         }
+
+        view.findViewById(R.id.favorites_empty_browse).setOnClickListener(v ->
+                Navigation.findNavController(v).navigate(R.id.libraryFragment));
 
         com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance()
                 .getDesignTokens().observe(getViewLifecycleOwner(), tokens -> {

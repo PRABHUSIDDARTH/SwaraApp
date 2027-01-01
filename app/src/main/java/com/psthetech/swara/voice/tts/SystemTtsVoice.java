@@ -89,6 +89,15 @@ public final class SystemTtsVoice implements SwaraVoice {
         if (r != TextToSpeech.SUCCESS) finish(id);
     }
 
+    /** Falls silent; the interrupted reply still reports that it is done. */
+    public void stop() {
+        TextToSpeech engine = tts;
+        if (engine == null || shut) return;
+        try {
+            engine.stop();
+        } catch (RuntimeException ignored) { }
+    }
+
     private void finish(String id) {
         final Runnable r = pending.remove(id);
         if (r != null) main.post(r);

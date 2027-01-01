@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="listenbrainz_title">ListenBrainz</string>
+    <string name="listenbrainz_disclosure">When enabled, Swara sends the track title, artist, album when available, and playback start time of qualifying local listens to ListenBrainz. Listens may appear publicly on your ListenBrainz profile. Your token is sent to ListenBrainz when you validate it or submit a listen.</string>
+    <string name="listenbrainz_token">ListenBrainz user token</string>
+    <string name="listenbrainz_token_location">Find your user token in your ListenBrainz account settings.</string>
+    <string name="listenbrainz_validate">Validate token</string>
+    <string name="listenbrainz_validating">Checking token…</string>
+    <string name="listenbrainz_enable">Enable scrobbling</string>
+    <string name="listenbrainz_disable">Disable and remove token</string>
+    <string name="listenbrainz_replace_token">Replace token</string>
+    <string name="listenbrainz_save_replacement">Validate and replace token</string>
+    <string name="listenbrainz_enabled">Scrobbling is on.</string>
+    <string name="listenbrainz_disabled">Scrobbling is off.</string>
+    <string name="listenbrainz_enter_token">Enter a ListenBrainz user token.</string>
+    <string name="listenbrainz_token_valid">ListenBrainz accepted the token.</string>
+    <string name="listenbrainz_token_invalid">ListenBrainz did not accept the token.</string>
+    <string name="listenbrainz_validation_failed">Could not check the token. Try again.</string>
+    <string name="listenbrainz_save_failed">Could not save the setting.</string>
+</resources>

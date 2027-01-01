@@ -17,6 +17,7 @@ import java.util.Comparator;
 import java.util.List;
 import javax.swing.JOptionPane;
 import com.psthetech.swara.lan.LanLibrary;
+import com.psthetech.swara.playlistimport.PlaylistImporter;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import javax.swing.DefaultListModel;
@@ -50,10 +51,17 @@ public final class SwaraDesktop {
         Page(String title) { this.title = title; }
     }
 
+    private enum PlaylistAction {
+        CREATE("New playlist…"), IMPORT("Import playlist file…");
+        private final String label;
+        PlaylistAction(String label) { this.label = label; }
+        @Override public String toString() { return label; }
+    }
+
     private final JFrame window = new JFrame("Swara");
     private final DesktopLibraryState state = new DesktopLibraryState();
     private final Set<String> favorites = state.favorites();
-    private final List<Track> queue = new ArrayList<>();
+    private final PlaybackQueue<Track> queue = new PlaybackQueue<>();
     private final java.util.Map<Page, JButton> navigationButtons = new java.util.EnumMap<>(Page.class);
     private final DefaultListModel<Track> library = new DefaultListModel<>();
     private final JList<Track> tracks = new JList<>(library);
@@ -135,10 +143,13 @@ public final class SwaraDesktop {
     private List<Track> phone = List.of();
     private LanLibrary.Peer pairedPhone;
     private final JButton output = new JButton("Output");
+    private final PhonePolling phonePolling = new PhonePolling(window, phonePanel, phonePlaylists);
     private DesktopStream activeStream;
     private boolean vibeEnabled;
     private LanLibrary.Server server;
     private MpvSession player;
+    private Double pendingSpeed;
+    private boolean readingAudioStats;
     private Track playingTrack;
     private Page page = Page.HOME;
     private JPanel sidebar;
@@ -288,7 +299,8 @@ public final class SwaraDesktop {
             row.add(cover, BorderLayout.WEST);
             JPanel detail = new JPanel(new GridLayout(2, 1));
             detail.setOpaque(false);
-            boolean current = item.equals(playingTrack);
+            boolean current = page == Page.QUEUE
+                    ? playingTrack != null && index == queue.current() : item.equals(playingTrack);
             detail.add(DesktopTheme.label(current ? "▶  " + item.title() : item.title(), 14, Font.BOLD,
                     current ? DesktopTheme.GOLD : DesktopTheme.TEXT));
             if (current && !selected) row.setBackground(DesktopTheme.PANEL);
@@ -391,7 +403,7 @@ public final class SwaraDesktop {
                 playerIo.shutdownNow();
                 if (server != null) server.close();
                 if (mini != null) mini.dispose();
-                phonePanel.stop();
+                phonePolling.stop();
                 phonePlaylists.stop();
             }
         });
@@ -670,20 +682,28 @@ public final class SwaraDesktop {
         menu.add(favorites.contains(track.key()) ? "Remove favorite" : "Add to favorites")
                 .addActionListener(ignored -> toggleFavorite(track));
         if (page == Page.QUEUE) {
-            if (index > 0) menu.add("Move up").addActionListener(ignored -> moveQueuedTrack(index, index - 1));
-            if (index < queue.size() - 1) menu.add("Move down").addActionListener(ignored -> moveQueuedTrack(index, index + 1));
-            if (!track.equals(playingTrack)) menu.add("Remove from queue").addActionListener(ignored -> {
-                queue.remove(index);
-                refreshTracks();
-            });
+            if (index > 0) {
+                menu.add("Move up").addActionListener(ignored -> moveQueuedTrack(track, index, index - 1));
+            }
+            if (index < queue.size() - 1) {
+                menu.add("Move down").addActionListener(ignored -> moveQueuedTrack(track, index, index + 1));
+            }
+            if (index != queue.current()) {
+                menu.add("Remove from queue").addActionListener(ignored -> {
+                    if (page != Page.QUEUE || index == queue.current() || !queue.matches(index, track)) return;
+                    queue.remove(index);
+                    refreshTracks();
+                    rememberSession();
+                });
+            }
         } else {
             menu.add("Play next").addActionListener(ignored -> {
-                if (track.equals(playingTrack)) return;
-                queue.remove(track);
-                queue.add(queue.indexOf(playingTrack) + 1, track);
+                queue.playNext(track);
+                rememberSession();
             });
             menu.add("Add to queue").addActionListener(ignored -> {
-                if (!queue.contains(track)) queue.add(track);
+                queue.appendIfAbsent(track);
+                rememberSession();
             });
         }
         if (!state.playlists().isEmpty()) {
@@ -717,10 +737,12 @@ public final class SwaraDesktop {
         menu.show(tracks, event.getX(), event.getY());
     }
 
-    private void moveQueuedTrack(int from, int to) {
-        java.util.Collections.swap(queue, from, to);
+    private void moveQueuedTrack(Track track, int from, int to) {
+        if (page != Page.QUEUE || !queue.matches(from, track) || to < 0 || to >= queue.size()) return;
+        queue.swap(from, to);
         refreshTracks();
         tracks.setSelectedIndex(to);
+        rememberSession();
     }
 
     private JPanel nowPlaying() {
@@ -802,6 +824,9 @@ public final class SwaraDesktop {
         JButton timer = new JButton("Sleep timer");
         JButton equalizer = new JButton("EQ");
         JButton widget = new JButton("Mini player");
+        JButton playbackOptions = new JButton("Playback");
+        playbackOptions.setToolTipText("Playback speed and audio stats");
+        playbackOptions.addActionListener(event -> showPlaybackMenu(playbackOptions));
         widget.addActionListener(event -> showMiniPlayer());
         timer.addActionListener(event -> setSleepTimer());
         equalizer.addActionListener(event -> setEqualizer());
@@ -810,7 +835,7 @@ public final class SwaraDesktop {
             karaokeEnabled = !karaokeEnabled;
             korokae.getModel().setSelected(karaokeEnabled);
             Track current = playingTrack;
-            if (current != null) beginTrack(current, positionSeconds);
+            if (current != null) beginTrack(current, queue.current(), positionSeconds);
         });
         equalizer.setToolTipText("Equalizer");
         output.setToolTipText("Play on this PC or a paired phone");
@@ -826,7 +851,7 @@ public final class SwaraDesktop {
         Symbols.apply(stop, text -> Symbols.STOP, 18, false);
         Symbols.apply(widget, text -> Symbols.MINI, 18, false);
         Symbols.apply(expand, text -> expanded ? Symbols.COLLAPSE : Symbols.EXPAND, 22, false);
-        for (JButton button : List.of(korokae, equalizer, output, timer, stop, widget, expand)) options.add(button);
+        for (JButton button : List.of(korokae, equalizer, output, timer, stop, widget, playbackOptions, expand)) options.add(button);
         JPanel extras = new JPanel();
         extras.setOpaque(false);
         extras.setLayout(new BoxLayout(extras, BoxLayout.Y_AXIS));
@@ -887,7 +912,7 @@ public final class SwaraDesktop {
             case LIBRARY -> allTracks();
             case FAVORITES -> allTracks().stream().filter(track -> favorites.contains(track.key())).toList();
             case SEARCH -> allTracks().stream().filter(track -> Match.matches(track.label(), query)).toList();
-            case QUEUE -> List.copyOf(queue);
+            case QUEUE -> queue.snapshot();
             case PLAYLIST -> {
                 List<Track> all = allTracks();
                 yield state.playlists().getOrDefault(currentPlaylist, List.of()).stream()
@@ -900,13 +925,22 @@ public final class SwaraDesktop {
             }
         };
         Track selected = tracks.getSelectedValue();
+        int selectedIndex = tracks.getSelectedIndex();
         sortBy.setVisible(sortable());
         if (sortable()) {
             visible = visible.stream().sorted(SongDetails.comparator(sortOrder(), Track::title, this::detailsOf)).toList();
         }
         library.clear();
         library.addAll(visible);
-        if (selected != null) tracks.setSelectedValue(selected, true);
+        if (selected != null && selectedIndex >= 0 && selectedIndex < visible.size()
+                && selected.equals(visible.get(selectedIndex))) {
+            tracks.setSelectedIndex(selectedIndex);
+        } else if (page == Page.QUEUE && queue.current() >= 0) {
+            tracks.setSelectedIndex(queue.current());
+            tracks.ensureIndexIsVisible(queue.current());
+        } else if (selected != null) {
+            tracks.setSelectedValue(selected, true);
+        }
         pageCaption.setText(switch (page) {
             case HOME -> state.recent().isEmpty() ? "Your music, ready to play" : "Recently played";
             case LIBRARY -> local.size() + " on this PC · " + phone.size() + " from your phone";
@@ -1023,6 +1057,8 @@ public final class SwaraDesktop {
         if (current == null) current = tracks.getSelectedValue();
         if (current == null) return;
         Track selected = current;
+        int occurrence = playingTrack != null ? queue.current()
+                : page == Page.QUEUE ? tracks.getSelectedIndex() : queue.indexOf(selected);
         int localIndex = local.indexOf(selected);
         LanLibrary.Peer target = selected.peer() != null && selected.peer().supportsOutput()
                 ? selected.peer() : pairedPhone;
@@ -1035,7 +1071,7 @@ public final class SwaraDesktop {
                 JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, destinations, destinations[0]);
         if (choice == 0) {
             if (player != null && selected.equals(playingTrack)) command("set_property", "pause", false);
-            else beginTrack(selected);
+            else beginTrack(selected, queue.matches(occurrence, selected) ? occurrence : -1, 0);
             return;
         }
         if (choice != 1) return;
@@ -1117,7 +1153,7 @@ public final class SwaraDesktop {
                 List<Track> matches = all.stream().filter(track -> normalize(track.title()).equals(query)).toList();
                 if (matches.isEmpty()) matches = all.stream()
                         .filter(track -> normalize(track.label()).contains(query)).toList();
-                if (matches.size() == 1) setQueue(all, matches.get(0));
+                if (matches.size() == 1) setQueue(all, all.indexOf(matches.get(0)));
                 else if (matches.size() > 1) {
                     showPage(Page.SEARCH);
                     search.setText(query);
@@ -1176,14 +1212,20 @@ public final class SwaraDesktop {
     }
 
     private void playlists() {
-        var choices = new ArrayList<>(state.playlists().keySet());
-        choices.add("New playlist…");
-        String choice = (String) JOptionPane.showInputDialog(window, "Choose a playlist.", "Playlists",
+        List<Object> choices = new ArrayList<>(state.playlists().keySet());
+        choices.add(PlaylistAction.CREATE);
+        choices.add(PlaylistAction.IMPORT);
+        Object picked = JOptionPane.showInputDialog(window, "Choose a playlist.", "Playlists",
                 JOptionPane.PLAIN_MESSAGE, null, choices.toArray(), choices.get(0));
-        if (choice == null) return;
-        if (choice.equals("New playlist…")) {
+        if (picked == null) return;
+        if (picked == PlaylistAction.IMPORT) {
+            importPlaylist();
+            return;
+        }
+        String choice = picked.toString();
+        if (picked == PlaylistAction.CREATE) {
             String name = JOptionPane.showInputDialog(window, "Playlist name");
-            if (name == null || name.isBlank() || choices.contains(name.trim())) return;
+            if (name == null || name.isBlank() || state.playlists().containsKey(name.trim())) return;
             choice = name.trim();
             state.playlists().put(choice, new ArrayList<>());
             state.save();
@@ -1192,12 +1234,12 @@ public final class SwaraDesktop {
         List<Track> tracksInPlaylist = new ArrayList<>();
         List<Track> all = allTracks();
         for (String key : playlist) all.stream().filter(track -> track.key().equals(key)).findFirst().ifPresent(tracksInPlaylist::add);
-        String[] actions = {"Play playlist", "Add selected song", "Remove selected song", "Delete playlist"};
+        String[] actions = {"Play playlist", "Add selected song", "Remove selected song", "Delete playlist", "Export CSV"};
         int action = JOptionPane.showOptionDialog(window, tracksInPlaylist.size() + " available songs", choice,
                 JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, actions, actions[0]);
         Track selected = tracks.getSelectedValue();
         if (action == 0 && !tracksInPlaylist.isEmpty()) {
-            setQueue(tracksInPlaylist, tracksInPlaylist.get(0));
+            setQueue(tracksInPlaylist, 0);
         } else if (action == 1 && selected != null && !playlist.contains(selected.key())) {
             playlist.add(selected.key());
         } else if (action == 2 && selected != null) {
@@ -1205,11 +1247,51 @@ public final class SwaraDesktop {
         } else if (action == 3 && JOptionPane.showConfirmDialog(window, "Delete “" + choice + "”?",
                 "Playlists", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
             state.playlists().remove(choice);
+        } else if (action == 4) {
+            List<PlaylistImporter.Entry> entries = tracksInPlaylist.stream().map(track -> {
+                SongDetails metadata = detailsOf(track);
+                return new PlaylistImporter.Entry(metadata.title().isBlank() ? track.title() : metadata.title(),
+                        metadata.artist(), metadata.album(), "", metadata.durationMs());
+            }).toList();
+            PlaylistFiles.exportCsv(window, choice, entries);
+            return;
         }
         state.save();
         if (page == Page.PLAYLIST && !state.playlists().containsKey(currentPlaylist)) showPage(Page.LIBRARY);
         refreshPlaylistLinks();
         refreshTracks();
+    }
+
+    private void importPlaylist() {
+        List<Track> source = List.copyOf(local);
+        if (source.isEmpty()) {
+            JOptionPane.showMessageDialog(window, "Open a music folder before importing a playlist.");
+            return;
+        }
+        List<PlaylistImporter.Track> indexed = new ArrayList<>(source.size());
+        for (Track track : source) {
+            SongDetails metadata = detailsOf(track);
+            indexed.add(new PlaylistImporter.Track(indexed.size(),
+                    metadata.title().isBlank() ? track.title() : metadata.title(), metadata.artist(),
+                    metadata.album(), metadata.durationMs(), List.of(track.path().toString(), track.label())));
+        }
+        PlaylistFiles.importPlaylist(window, indexed, (name, ids) -> {
+            String availableName = name;
+            for (int suffix = 2; state.playlists().containsKey(availableName); suffix++) {
+                availableName = name + " (" + suffix + ")";
+            }
+            List<String> keys = new ArrayList<>(ids.size());
+            for (long id : ids) keys.add(source.get((int) id).key());
+            if (!state.addImportedPlaylist(availableName, keys)) {
+                JOptionPane.showMessageDialog(window, "Could not save the imported playlist.",
+                        "Playlist import", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+            currentPlaylist = availableName;
+            showPage(Page.PLAYLIST);
+            refreshPlaylistLinks();
+            status.setText("Imported " + keys.size() + " songs into “" + availableName + "”.");
+        });
     }
 
     private void chooseFolder() {
@@ -1383,9 +1465,8 @@ public final class SwaraDesktop {
     private boolean playOnDesktop(Track track, long positionMs) {
         var launch = new java.util.concurrent.FutureTask<Boolean>(() -> {
             if (!window.isDisplayable()) return false;
-            queue.clear();
-            queue.add(track);
-            beginTrack(track, positionMs / 1000.0);
+            queue.replace(List.of(track), 0);
+            beginQueuedTrack(0, positionMs / 1000.0);
             return player != null || fetching;
         });
         SwingUtilities.invokeLater(launch);
@@ -1422,7 +1503,12 @@ public final class SwaraDesktop {
                 LanLibrary.Peer peer = LanLibrary.Peer.restore(saved, null);
                 List<LanLibrary.Track> listed;
                 try {
-                    listed = peer.list();
+                    try {
+                        listed = peer.list();
+                    } catch (IOException asleep) {
+                        // The first request often only wakes the phone.
+                        listed = peer.list();
+                    }
                     if (listed.isEmpty()) throw new IOException("No answer.");
                 } catch (IOException moved) {
                     peer = Discovery.find(saved);
@@ -1472,6 +1558,7 @@ public final class SwaraDesktop {
         phonePanel.start();
         phonePlaylists.favorites = this::mirrorFavorites;
         phonePlaylists.start();
+        phonePolling.start();
         restoreSession();
         refreshPlaylistLinks();
         syncListening(null);
@@ -1572,10 +1659,10 @@ public final class SwaraDesktop {
                     vibeEnabled = true;
                     similar.getModel().setSelected(true);
                     Track playing = playingTrack;
-                    queue.clear();
-                    queue.add(playing == null ? seed : playing);
-                    for (Track match : matches) if (!queue.contains(match)) queue.add(match);
-                    if (playing == null) beginTrack(seed);
+                    queue.replace(List.of(playing == null ? seed : playing), 0);
+                    for (Track match : matches) queue.appendIfAbsent(match);
+                    if (playing == null) beginQueuedTrack(0, 0);
+                    else rememberSession();
                     showPage(Page.QUEUE);
                     status.setText("Vibe queued " + (queue.size() - 1) + " similar songs.");
                 } catch (ExecutionException e) {
@@ -1616,16 +1703,16 @@ public final class SwaraDesktop {
         if (current == null || queue.isEmpty()) return;
         double at = playingTrack != null ? positionSeconds : resumeSeconds;
         var saved = new org.json.JSONObject()
-                .put("queue", new org.json.JSONArray(queue.stream().map(Track::key).toList()))
+                .put("queue", new org.json.JSONArray(queue.snapshot().stream().map(Track::key).toList()))
                 .put("current", current.key())
+                .put("currentIndex", queue.current())
                 // Whole steps of five seconds, so the file is not rewritten twice a second.
                 .put("seconds", (long) (at / 5) * 5)
                 .put("shuffle", shuffled)
                 .put("repeat", repeatMode);
         String text = saved.toString();
         if (text.equals(rememberedSession)) return;
-        rememberedSession = text;
-        state.session(saved);
+        if (state.session(saved)) rememberedSession = text;
     }
 
     private void restoreSession() {
@@ -1634,16 +1721,13 @@ public final class SwaraDesktop {
         var available = new java.util.HashMap<String, Track>();
         for (Track track : allTracks()) available.putIfAbsent(track.key(), track);
         var keys = saved.optJSONArray("queue");
-        var found = new ArrayList<Track>();
-        for (int i = 0; keys != null && i < keys.length(); i++) {
-            Track track = available.get(keys.optString(i));
-            if (track != null) found.add(track);
-        }
-        Track current = available.get(saved.optString("current"));
-        if (current == null) return;
-        restorePending = found.size() < keys.length();
-        queue.clear();
-        queue.addAll(found);
+        String currentKey = saved.optString("current");
+        Track current = available.get(currentKey);
+        if (current == null || keys == null) return;
+        List<String> savedKeys = new ArrayList<>(keys.length());
+        for (int i = 0; i < keys.length(); i++) savedKeys.add(keys.optString(i));
+        queue.restore(savedKeys, available, currentKey, saved.optInt("currentIndex", -1));
+        restorePending = queue.size() < keys.length();
         shuffled = saved.optBoolean("shuffle");
         shuffle.getModel().setSelected(shuffled);
         repeatMode = Math.floorMod(saved.optInt("repeat"), 3);
@@ -1653,7 +1737,12 @@ public final class SwaraDesktop {
         resumeSeconds = saved.optDouble("seconds", 0);
         nowTitle.setText(current.title());
         nowSubtitle.setText(current.subtitle());
-        tracks.setSelectedValue(current, true);
+        if (page == Page.QUEUE) {
+            refreshTracks();
+            tracks.setSelectedIndex(queue.current());
+        } else {
+            tracks.setSelectedValue(current, true);
+        }
         disc.show(current.key(), null);
         status.setText("Press play to continue where you left off.");
         updateControls();
@@ -1662,66 +1751,54 @@ public final class SwaraDesktop {
     private void playOrPause() {
         if (player != null) {
             command("cycle", "pause");
-        } else if (resumeTrack != null
-                && (tracks.getSelectedValue() == null || resumeTrack.equals(tracks.getSelectedValue()))) {
-            beginTrack(resumeTrack, resumeSeconds);
+        } else if (resumeTrack != null && (tracks.getSelectedValue() == null
+                || (page == Page.QUEUE ? tracks.getSelectedIndex() == queue.current()
+                : resumeTrack.equals(tracks.getSelectedValue())))) {
+            beginTrack(resumeTrack, queue.current(), resumeSeconds);
         } else {
             playSelected();
         }
     }
 
     private void playSelected() {
-        Track track = tracks.getSelectedValue();
-        if (track == null) return;
+        int index = tracks.getSelectedIndex();
+        if (index < 0) return;
         if (page == Page.QUEUE) {
-            beginTrack(track);
+            beginQueuedTrack(index, 0);
             return;
         }
-        setQueue(java.util.Collections.list(library.elements()), track);
+        setQueue(java.util.Collections.list(library.elements()), index);
     }
 
-    private void setQueue(List<Track> tracksToPlay, Track first) {
-        queue.clear();
-        queue.addAll(tracksToPlay);
-        if (shuffled) shuffleQueue(first);
-        beginTrack(first);
+    private void setQueue(List<Track> tracksToPlay, int first) {
+        queue.replace(tracksToPlay, first);
+        if (shuffled) queue.shuffle();
+        beginQueuedTrack(queue.current(), 0);
     }
 
     private void toggleShuffle() {
         shuffled = !shuffled;
         shuffle.getModel().setSelected(shuffled);
-        if (shuffled) shuffleQueue(playingTrack);
-        if (page == Page.QUEUE) refreshTracks();
+        if (shuffled) queue.shuffle();
+        if (page == Page.QUEUE) {
+            refreshTracks();
+            if (queue.current() >= 0) tracks.setSelectedIndex(queue.current());
+        }
+        rememberSession();
         status.setText(shuffled ? "Shuffle on." : "Shuffle off.");
     }
 
-    private void shuffleQueue(Track first) {
-        if (first != null) queue.remove(first);
-        java.util.Collections.shuffle(queue);
-        if (first != null) queue.add(0, first);
-    }
-
     private void moveQueue(int step, boolean automatic) {
-        if (queue.isEmpty()) return;
-        int index = queue.indexOf(playingTrack != null ? playingTrack : resumeTrack);
-        if (automatic && repeatMode == 1 && index >= 0) {
-            beginTrack(queue.get(index));
-            return;
-        }
-        int next = index + step;
-        if (next < 0 || next >= queue.size()) {
-            if (repeatMode != 2) return;
-            next = Math.floorMod(next, queue.size());
-        }
-        beginTrack(queue.get(next));
+        beginQueuedTrack(queue.next(step, automatic, repeatMode), 0);
     }
 
-    private void beginTrack(Track track) {
-        beginTrack(track, 0);
+    private void beginQueuedTrack(int index, double startSeconds) {
+        if (index >= 0 && index < queue.size()) beginTrack(queue.get(index), index, startSeconds);
     }
 
-    private void beginTrack(Track track, double startSeconds) {
+    private void beginTrack(Track track, int index, double startSeconds) {
         stopPlayback();
+        queue.select(index);
         resumeTrack = null;
         restorePending = false;
         positionSeconds = startSeconds;
@@ -1729,9 +1806,9 @@ public final class SwaraDesktop {
         playingArtist = "";
         playingAlbum = "";
         nowTitle.setText(track.title());
-        followPlaying();
         nowSubtitle.setText(track.subtitle());
         if (page == Page.QUEUE) refreshTracks();
+        followPlaying();
         if (track.path() != null) {
             preparePlayback(track.path(), track, false, startSeconds);
             return;
@@ -1786,7 +1863,12 @@ public final class SwaraDesktop {
 
     /** Keeps the list pointing at whatever is playing, however the song was started. */
     private void followPlaying() {
-        tracks.setSelectedValue(playingTrack, true);
+        if (page == Page.QUEUE) {
+            tracks.setSelectedIndex(queue.current());
+            if (queue.current() >= 0) tracks.ensureIndexIsVisible(queue.current());
+        } else if (!playingTrack.equals(tracks.getSelectedValue())) {
+            tracks.setSelectedValue(playingTrack, true);
+        }
         tracks.repaint();
         updateControls();
     }
@@ -1837,7 +1919,7 @@ public final class SwaraDesktop {
     private void startPlayer(String input, Path path, Track track, boolean temporary, double startSeconds,
                              DesktopStream stream) {
         try {
-            MpvSession session = new MpvSession(input, volume.getValue(), equalizerFilter(), startSeconds);
+            MpvSession session = new MpvSession(input, volume.getValue(), equalizerFilter(), startSeconds, state.speed());
             player = session;
             state.played(track.key());
             if (page == Page.HOME) refreshTracks();
@@ -1852,6 +1934,7 @@ public final class SwaraDesktop {
                 SwingUtilities.invokeLater(() -> {
                     if (player != session) return;
                     player = null;
+                    pendingSpeed = null;
                     if (activeStream == stream) activeStream = null;
                     play.setText("▶");
                     play.setToolTipText("Play");
@@ -1897,6 +1980,77 @@ public final class SwaraDesktop {
         }.execute();
     }
 
+    private void showPlaybackMenu(JButton button) {
+        var menu = new javax.swing.JPopupMenu();
+        var speedMenu = new javax.swing.JMenu("Playback speed (" + formatSpeed(state.speed()) + ")");
+        var choices = new javax.swing.ButtonGroup();
+        for (double speed : new double[] {0.5, 0.75, 1, 1.25, 1.5, 1.75, 2}) {
+            var item = new javax.swing.JRadioButtonMenuItem(formatSpeed(speed), speed == state.speed());
+            item.addActionListener(event -> setPlaybackSpeed(speed));
+            choices.add(item);
+            speedMenu.add(item);
+        }
+        menu.add(speedMenu);
+        var stats = menu.add("Stats for nerds");
+        stats.setEnabled(!readingAudioStats);
+        stats.addActionListener(event -> showAudioStats());
+        menu.show(button, 0, button.getHeight());
+    }
+
+    private void setPlaybackSpeed(double speed) {
+        boolean saved = state.speed(speed);
+        if (player != null) {
+            pendingSpeed = speed;
+            pollPlayer();
+        }
+        status.setText(saved ? "Playback speed " + formatSpeed(speed)
+                : "Playback speed changed. Could not save the preference.");
+    }
+
+    private static String formatSpeed(double speed) {
+        var formatter = java.text.NumberFormat.getNumberInstance();
+        formatter.setMaximumFractionDigits(2);
+        return formatter.format(speed) + "×";
+    }
+
+    private void showAudioStats() {
+        MpvSession session = player;
+        if (session == null) {
+            JOptionPane.showMessageDialog(window, "Start playback on this PC to see audio stats.",
+                    "Stats for nerds", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        if (readingAudioStats) return;
+        readingAudioStats = true;
+        boolean processed = karaokeEnabled;
+        new SwingWorker<String, Void>() {
+            @Override protected String doInBackground() throws IOException {
+                return MpvAudioStats.read(session, processed);
+            }
+
+            @Override protected void done() {
+                readingAudioStats = false;
+                if (!window.isDisplayable()) return;
+                if (player != session) {
+                    JOptionPane.showMessageDialog(window, "Playback changed. Reopen Stats for nerds for the current track.",
+                            "Stats for nerds", JOptionPane.INFORMATION_MESSAGE);
+                    return;
+                }
+                try {
+                    var details = new javax.swing.JTextArea(get());
+                    details.setOpaque(false);
+                    details.setEditable(false);
+                    JOptionPane.showMessageDialog(window, details, "Stats for nerds", JOptionPane.PLAIN_MESSAGE);
+                } catch (ExecutionException ignored) {
+                    JOptionPane.showMessageDialog(window, "Audio stats are currently unavailable.",
+                            "Stats for nerds", JOptionPane.INFORMATION_MESSAGE);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }.execute();
+    }
+
     private void command(Object... args) {
         MpvSession session = player;
         if (session == null) return;
@@ -1909,8 +2063,15 @@ public final class SwaraDesktop {
         MpvSession session = player;
         if (session == null || polling) return;
         polling = true;
+        Double speed = pendingSpeed;
         playerIo.execute(() -> {
             try {
+                if (speed != null) {
+                    session.setSpeed(speed);
+                    SwingUtilities.invokeLater(() -> {
+                        if (player == session && speed.equals(pendingSpeed)) pendingSpeed = null;
+                    });
+                }
                 Object now = session.request("get_property", "time-pos");
                 Object total = session.request("get_property", "duration");
                 boolean paused = Boolean.TRUE.equals(session.request("get_property", "pause"));
@@ -2027,12 +2188,14 @@ public final class SwaraDesktop {
         fetching = false;
         MpvSession current = player;
         player = null;
+        pendingSpeed = null;
         if (current != null) current.stop();
         if (activeStream != null) {
             activeStream.close();
             activeStream = null;
         }
         playingTrack = null;
+        if (resumeTrack == null) queue.select(-1);
         tracks.repaint();
         disc.show("Swara", null);
         updateProgress(null, null, true);
@@ -2040,6 +2203,96 @@ public final class SwaraDesktop {
         nowSubtitle.setText("Select a song to play");
         status.setText("Playback stopped.");
         updateControls();
+    }
+
+    /** Keeps the queue cursor attached to an occurrence while its position changes. */
+    static final class PlaybackQueue<T> {
+        private final List<T> entries = new ArrayList<>();
+        private int current = -1;
+
+        int current() { return current; }
+        int size() { return entries.size(); }
+        boolean isEmpty() { return entries.isEmpty(); }
+        T get(int index) { return entries.get(index); }
+        int indexOf(T track) { return entries.indexOf(track); }
+        List<T> snapshot() { return List.copyOf(entries); }
+
+        boolean matches(int index, T track) {
+            return index >= 0 && index < entries.size() && entries.get(index).equals(track);
+        }
+
+        void select(int index) {
+            current = index >= 0 && index < entries.size() ? index : -1;
+        }
+
+        void replace(List<T> replacement, int selected) {
+            entries.clear();
+            entries.addAll(replacement);
+            select(selected);
+        }
+
+        void restore(List<String> keys, java.util.Map<String, T> available, String selectedKey, int selectedIndex) {
+            entries.clear();
+            current = -1;
+            int firstMatch = -1;
+            for (int i = 0; i < keys.size(); i++) {
+                String key = keys.get(i);
+                T track = available.get(key);
+                if (track == null) continue;
+                if (key.equals(selectedKey)) {
+                    if (firstMatch < 0) firstMatch = entries.size();
+                    if (i == selectedIndex) current = entries.size();
+                }
+                entries.add(track);
+            }
+            if (current < 0) current = firstMatch;
+        }
+
+        void swap(int from, int to) {
+            java.util.Collections.swap(entries, from, to);
+            if (current == from) current = to;
+            else if (current == to) current = from;
+        }
+
+        void remove(int index) {
+            entries.remove(index);
+            if (index == current) current = -1;
+            else if (index < current) current--;
+        }
+
+        void playNext(T track) {
+            int existing = -1;
+            for (int i = 0; i < entries.size(); i++) {
+                if (i != current && entries.get(i).equals(track)) {
+                    existing = i;
+                    break;
+                }
+            }
+            if (existing >= 0) remove(existing);
+            else if (matches(current, track)) return;
+            entries.add(current + 1, track);
+        }
+
+        void appendIfAbsent(T track) {
+            if (!entries.contains(track)) entries.add(track);
+        }
+
+        void shuffle() {
+            T selected = current >= 0 ? entries.remove(current) : null;
+            java.util.Collections.shuffle(entries);
+            if (selected != null) {
+                entries.add(0, selected);
+                current = 0;
+            }
+        }
+
+        int next(int step, boolean automatic, int repeatMode) {
+            if (entries.isEmpty()) return -1;
+            if (automatic && repeatMode == 1 && current >= 0) return current;
+            int next = current >= 0 ? current + step : step > 0 ? 0 : -1;
+            if (next >= 0 && next < entries.size()) return next;
+            return repeatMode == 2 ? Math.floorMod(next, entries.size()) : -1;
+        }
     }
 
     private record Track(String label, Path path, LanLibrary.Peer peer, LanLibrary.Track remote) {

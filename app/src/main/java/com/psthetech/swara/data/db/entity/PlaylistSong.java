@@ -3,6 +3,7 @@ package com.psthetech.swara.data.db.entity;
 import androidx.room.Entity;
 import androidx.room.ForeignKey;
 import androidx.room.Index;
+import androidx.room.PrimaryKey;
 
 /**
  * Join table linking playlists to songs with explicit ordering.
@@ -10,16 +11,18 @@ import androidx.room.Index;
  */
 @Entity(
     tableName = "playlist_songs",
-    primaryKeys = {"playlistId", "songId"},
     foreignKeys = @ForeignKey(
         entity = Playlist.class,
         parentColumns = "id",
         childColumns = "playlistId",
         onDelete = ForeignKey.CASCADE
     ),
-    indices = {@Index("playlistId")}
+    indices = {@Index({"playlistId", "position"}), @Index({"songId", "playlistId"})}
 )
 public class PlaylistSong {
+    @PrimaryKey(autoGenerate = true)
+    public long occurrenceId;
+
     public long playlistId;
     public long songId;
 

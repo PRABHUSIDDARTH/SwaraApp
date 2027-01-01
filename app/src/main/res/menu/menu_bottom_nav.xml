@@ -7,7 +7,7 @@
     <item
         android:id="@+id/libraryFragment"
         android:icon="@drawable/ic_nav_library"
-        android:title="@string/nav_songs" />
+        android:title="@string/nav_library" />
     <item
         android:id="@+id/heySwaraItem"
         android:icon="@drawable/ic_nav_hey_swara"

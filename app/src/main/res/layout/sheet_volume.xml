@@ -17,18 +17,19 @@
         android:layout_marginBottom="14dp"
         android:background="@drawable/bg_rounded_gold_alpha" />
 
-    <RelativeLayout
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:gravity="center_vertical"
         android:layout_marginHorizontal="20dp"
         android:layout_marginBottom="8dp">
 
         <TextView
             android:id="@+id/tvVolumeTitle"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_alignParentStart="true"
-            android:layout_centerVertical="true"
+            android:layout_weight="1"
+            android:accessibilityHeading="true"
             android:text="@string/volume"
             android:textSize="20sp"
             android:textStyle="bold"
@@ -37,15 +38,13 @@
 
         <ImageView
             android:id="@+id/btnCloseVolumeSheet"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_alignParentEnd="true"
-            android:layout_centerVertical="true"
+            android:layout_width="@dimen/btn_min_touch_target"
+            android:layout_height="@dimen/btn_min_touch_target"
             android:background="@drawable/ripple_circle"
             android:contentDescription="@string/close"
             android:padding="8dp"
             android:src="@drawable/ic_close" />
-    </RelativeLayout>
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -126,6 +125,7 @@
                 android:layout_height="wrap_content"
                 android:maxLines="1"
                 android:ellipsize="end"
+                android:text="@string/audio_output_open_picker"
                 android:textSize="15sp"
                 android:fontFamily="sans-serif-medium"
                 android:textColor="@color/swara_text_primary" />

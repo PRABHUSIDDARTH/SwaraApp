@@ -50,9 +50,9 @@ public class HomeFragment extends Fragment implements SongAdapter.Listener {
     private List<com.psthetech.swara.data.db.entity.Mix> storedMixes;
     private View sectionRecentlyPlayed;
     private View sectionRecentlyAdded;
-    private View sectionPlaylists;
     private View layoutEmpty;
-    private View tvSeeAllPlaylists;
+    private TextView tvSeeAllPlaylists;
+    private TextView playlistEmptyHint;
 
     private SongAdapter recentlyPlayedAdapter;
     private SongAdapter recentlyAddedAdapter;
@@ -91,9 +91,9 @@ public class HomeFragment extends Fragment implements SongAdapter.Listener {
         sectionForYou       = view.findViewById(R.id.sectionForYou);
         sectionRecentlyPlayed = view.findViewById(R.id.sectionRecentlyPlayed);
         sectionRecentlyAdded  = view.findViewById(R.id.sectionRecentlyAdded);
-        sectionPlaylists      = view.findViewById(R.id.sectionPlaylists);
         layoutEmpty           = view.findViewById(R.id.layoutEmpty);
         tvSeeAllPlaylists     = view.findViewById(R.id.tvSeeAllPlaylists);
+        playlistEmptyHint     = view.findViewById(R.id.home_playlists_empty);
 
         setGreeting();
 
@@ -251,13 +251,10 @@ public class HomeFragment extends Fragment implements SongAdapter.Listener {
                     if (btnYourStats instanceof android.widget.ImageView) {
                         ((android.widget.ImageView) btnYourStats).setColorFilter(tokens.getIconSecondaryColor());
                     }
-                    if (tvSeeAllPlaylists != null && tvSeeAllPlaylists instanceof TextView) {
-                        ((TextView) tvSeeAllPlaylists).setTextColor(tokens.getReadableAccentColor());
-                    }
-                    View btnClearHistory = view.findViewById(R.id.btnClearHistory);
-                    if (btnClearHistory instanceof android.widget.ImageView) {
-                        ((android.widget.ImageView) btnClearHistory).setColorFilter(tokens.getReadableAccentColor());
-                    }
+                    tvSeeAllPlaylists.setTextColor(tokens.getReadableAccentColor());
+                    playlistEmptyHint.setTextColor(tokens.getTextSecondaryColor());
+                    TextView btnClearHistory = view.findViewById(R.id.btnClearHistory);
+                    btnClearHistory.setTextColor(tokens.getReadableAccentColor());
                     // Explicit Section Headers & Welcome Card Text
                     TextView tvHeaderForYou = view.findViewById(R.id.tvHeaderForYou);
                     if (tvHeaderForYou != null) tvHeaderForYou.setTextColor(tokens.getTextPrimaryColor());
@@ -271,6 +268,15 @@ public class HomeFragment extends Fragment implements SongAdapter.Listener {
                     if (tvWelcomeTitle != null) tvWelcomeTitle.setTextColor(tokens.getTextPrimaryColor());
                     TextView tvWelcomeSubtitle = view.findViewById(R.id.tvWelcomeSubtitle);
                     if (tvWelcomeSubtitle != null) tvWelcomeSubtitle.setTextColor(tokens.getTextSecondaryColor());
+
+                    View banner = view.findViewById(R.id.wrappedBanner);
+                    if (banner != null) banner.setBackground(tokens.createSurfaceVariantDrawable(view.getContext()));
+                    TextView bannerTitle = view.findViewById(R.id.tvWrappedBannerTitle);
+                    if (bannerTitle != null) bannerTitle.setTextColor(tokens.getTextPrimaryColor());
+                    TextView bannerSubtitle = view.findViewById(R.id.tvWrappedBannerSubtitle);
+                    if (bannerSubtitle != null) bannerSubtitle.setTextColor(tokens.getTextSecondaryColor());
+                    android.widget.ImageView dismiss = view.findViewById(R.id.btnWrappedBannerDismiss);
+                    if (dismiss != null) dismiss.setColorFilter(tokens.getIconSecondaryColor());
 
                     if (mixAdapter != null) mixAdapter.notifyDataSetChanged();
                     if (recentlyPlayedAdapter != null) recentlyPlayedAdapter.notifyDataSetChanged();
@@ -351,15 +357,16 @@ public class HomeFragment extends Fragment implements SongAdapter.Listener {
                 });
 
         // Recently Added
-        libraryViewModel.getSongs().observe(getViewLifecycleOwner(), songs -> {
+        libraryViewModel.getRecentlyAddedSongs().observe(getViewLifecycleOwner(), songs -> {
             if (songs == null || songs.isEmpty()) {
-                if (layoutEmpty != null) layoutEmpty.setVisibility(View.VISIBLE);
+                if (layoutEmpty != null) layoutEmpty.setVisibility(
+                        com.psthetech.swara.util.PermissionHelper.hasAudioPermission(requireContext())
+                                ? View.VISIBLE : View.GONE);
                 if (sectionRecentlyAdded != null) sectionRecentlyAdded.setVisibility(View.GONE);
             } else {
                 if (layoutEmpty != null) layoutEmpty.setVisibility(View.GONE);
                 if (sectionRecentlyAdded != null) sectionRecentlyAdded.setVisibility(View.VISIBLE);
-                int limit = Math.min(songs.size(), 10);
-                recentlyAddedAdapter.submitList(songs.subList(0, limit));
+                recentlyAddedAdapter.submitList(songs);
             }
         });
 
@@ -375,12 +382,11 @@ public class HomeFragment extends Fragment implements SongAdapter.Listener {
 
         // Playlists
         playlistViewModel.getAllPlaylists().observe(getViewLifecycleOwner(), playlists -> {
-            if (playlists != null && !playlists.isEmpty()) {
-                if (sectionPlaylists != null) sectionPlaylists.setVisibility(View.VISIBLE);
-                playlistAdapter.submitList(playlists);
-            } else {
-                if (sectionPlaylists != null) sectionPlaylists.setVisibility(View.GONE);
-            }
+            boolean hasPlaylists = playlists != null && !playlists.isEmpty();
+            rvPlaylists.setVisibility(hasPlaylists ? View.VISIBLE : View.GONE);
+            playlistEmptyHint.setVisibility(hasPlaylists ? View.GONE : View.VISIBLE);
+            tvSeeAllPlaylists.setText(hasPlaylists ? R.string.see_all : R.string.library_manage_playlists);
+            playlistAdapter.submitList(playlists);
         });
 
         // Reactive playlist song counts
@@ -463,6 +469,11 @@ public class HomeFragment extends Fragment implements SongAdapter.Listener {
     public void onResume() {
         super.onResume();
         showMixesForCurrentHour();
+        // The app may have stayed open since yesterday.
+        if (storedMixes != null && !storedMixes.isEmpty()
+                && com.psthetech.swara.vibe.android.MixRefreshWorker.isStale(storedMixes)) {
+            com.psthetech.swara.vibe.android.MixRefreshWorker.refreshNow(requireContext());
+        }
         if (playlistAdapter != null) {
             playlistAdapter.notifyDataSetChanged();
         }

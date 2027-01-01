@@ -5,6 +5,7 @@ import androidx.media3.common.Player;
 import com.psthetech.swara.domain.model.Song;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -24,6 +25,7 @@ public class QueueManager {
         void addMediaItem(MediaItem item);
         void addMediaItem(int index, MediaItem item);
         void removeMediaItem(int index);
+        void removeMediaItems(int fromIndex, int toIndex);
         void moveMediaItem(int currentIndex, int newIndex);
         void clearMediaItems();
         void stop();
@@ -33,6 +35,7 @@ public class QueueManager {
         void seekToPreviousMediaItem();
 
         int getCurrentMediaItemIndex();
+        int getNextMediaItemIndex(int index);
         long getCurrentPosition();
         boolean getShuffleModeEnabled();
         void setShuffleModeEnabled(boolean shuffleModeEnabled);
@@ -137,6 +140,30 @@ public class QueueManager {
     public void clearQueue() {
         controller.clearMediaItems();
         controller.stop();
+    }
+
+    public boolean hasUpcomingItems() {
+        int current = controller.getCurrentMediaItemIndex();
+        return current >= 0 && controller.getNextMediaItemIndex(current) >= 0;
+    }
+
+    public void clearUpcoming() {
+        int current = controller.getCurrentMediaItemIndex();
+        if (current < 0) return;
+        List<Integer> upcoming = new ArrayList<>();
+        for (int next = controller.getNextMediaItemIndex(current); next >= 0;
+             next = controller.getNextMediaItemIndex(next)) {
+            upcoming.add(next);
+        }
+        Collections.sort(upcoming);
+        for (int i = upcoming.size() - 1; i >= 0; i--) {
+            int end = upcoming.get(i);
+            int start = end;
+            while (i > 0 && upcoming.get(i - 1) == start - 1) {
+                start = upcoming.get(--i);
+            }
+            controller.removeMediaItems(start, end + 1);
+        }
     }
 
     public void skipToQueueItem(int index) {

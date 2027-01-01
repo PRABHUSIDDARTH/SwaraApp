@@ -1,5 +1,6 @@
 package com.psthetech.swara.korokae.v2;
 
+import java.util.Arrays;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 
@@ -10,16 +11,32 @@ import java.util.function.BooleanSupplier;
  * linear crossfades; per window STFT -> complex vocal mask M -> instrumental X - M*X -> iSTFT.
  * The two crossfade weights in each overlap sum to exactly 1, so windows are added straight into
  * the output without a separate weight-sum buffer.
+ *
+ * <p>Audio is pulled from a {@link Source} and pushed to a {@link Sink} one window at a time, so
+ * memory does not grow with song length.
  */
 public final class KorokaeV2Engine {
 
     public static final int SAMPLE_RATE = 44100;
     public static final int WINDOW = 8 * SAMPLE_RATE;
     public static final int OVERLAP = SAMPLE_RATE;
+    static final int STEP = WINDOW - OVERLAP;
+    private static final int READ_FRAMES = 8192;
 
     /** Receives 0..100 as windows complete. */
     public interface ProgressListener {
         void onProgress(int percent);
+    }
+
+    /** Interleaved 44.1 kHz stereo input. */
+    public interface Source {
+        /** Reads up to {@code maxFrames} frames into {@code dst}; returns 0 or less at the end. */
+        int read(float[] dst, int maxFrames) throws Exception;
+    }
+
+    /** Interleaved 44.1 kHz stereo output. {@code samples} is reused after the call returns. */
+    public interface Sink {
+        void write(float[] samples, int frames) throws Exception;
     }
 
     private final MaskModel model;
@@ -36,63 +53,100 @@ public final class KorokaeV2Engine {
     public float[] separate(float[] interleavedStereo, int frames, ProgressListener progress,
                             BooleanSupplier cancelled) throws Exception {
         float[] out = new float[frames * 2];
-        int step = WINDOW - OVERLAP;
-        int windows = 1;
-        while ((long) (windows - 1) * step + step < frames) windows++;
+        int[] read = {0};
+        int[] written = {0};
+        separate((dst, max) -> {
+            int n = Math.min(max, frames - read[0]);
+            System.arraycopy(interleavedStereo, 2 * read[0], dst, 0, 2 * n);
+            read[0] += n;
+            return n;
+        }, (samples, n) -> {
+            System.arraycopy(samples, 0, out, 2 * written[0], 2 * n);
+            written[0] += n;
+        }, frames, progress, cancelled);
+        return out;
+    }
 
+    /**
+     * Streams a song of any length. The sink receives exactly as many frames as the source gave.
+     *
+     * @param expectedFrames the likely length, used only for progress
+     * @return the number of frames separated
+     * @throws CancellationException when {@code cancelled} is true at a window boundary
+     */
+    public long separate(Source source, Sink sink, long expectedFrames, ProgressListener progress,
+                         BooleanSupplier cancelled) throws Exception {
         int t = Stft.frameCount(WINDOW);
         int plane = Stft.BINS * t;
-        float[] left = new float[WINDOW];
-        float[] right = new float[WINDOW];
-        float[] spec = new float[4 * plane];
-        float[] instRe = new float[plane];
-        float[] instIm = new float[plane];
-        float[] mono = new float[WINDOW];
-        float[] lRe = new float[plane];
-        float[] lIm = new float[plane];
-        float[] rRe = new float[plane];
-        float[] rIm = new float[plane];
+        long expectedWindows = 1;
+        while (expectedWindows * STEP < expectedFrames) expectedWindows++;
 
-        for (int k = 0; k < windows; k++) {
+        Stft.Workspace ws = new Stft.Workspace();
+        float[][] in = new float[2][WINDOW];
+        float[] block = new float[2 * READ_FRAMES];
+        float[] spec = new float[4 * plane];
+        float[] mono = new float[WINDOW];
+        float[] out = new float[2 * WINDOW];
+        float[] tail = new float[2 * OVERLAP];
+
+        int have = 0;
+        boolean ended = false;
+        long total = 0;
+        for (long k = 0; ; k++) {
             if (cancelled.getAsBoolean()) throw new CancellationException("Korokae cancelled");
-            int start = k * step;
-            int n = Math.min(WINDOW, frames - start);
-            for (int i = 0; i < WINDOW; i++) {
-                boolean inside = i < n;
-                left[i] = inside ? interleavedStereo[2 * (start + i)] : 0f;
-                right[i] = inside ? interleavedStereo[2 * (start + i) + 1] : 0f;
+            while (have < WINDOW && !ended) {
+                int n = source.read(block, Math.min(READ_FRAMES, WINDOW - have));
+                if (n <= 0) {
+                    ended = true;
+                    break;
+                }
+                for (int i = 0; i < n; i++) {
+                    in[0][have + i] = block[2 * i];
+                    in[1][have + i] = block[2 * i + 1];
+                }
+                have += n;
             }
-            Stft.forward(left, WINDOW, lRe, lIm);
-            Stft.forward(right, WINDOW, rRe, rIm);
-            System.arraycopy(lRe, 0, spec, 0, plane);
-            System.arraycopy(lIm, 0, spec, plane, plane);
-            System.arraycopy(rRe, 0, spec, 2 * plane, plane);
-            System.arraycopy(rIm, 0, spec, 3 * plane, plane);
+            for (int c = 0; c < 2; c++) {
+                Arrays.fill(in[c], have, WINDOW, 0f);
+                Stft.forward(in[c], WINDOW, spec, 2 * c * plane, spec, (2 * c + 1) * plane, ws);
+            }
 
             float[] mask = model.run(spec, t);
 
+            // A later window exists only when this one reaches past its own step.
             boolean first = k == 0;
-            boolean last = k == windows - 1;
+            boolean last = have <= STEP;
+            System.arraycopy(tail, 0, out, 0, tail.length);
+            Arrays.fill(out, tail.length, out.length, 0f);
             for (int c = 0; c < 2; c++) {
-                float[] xr = c == 0 ? lRe : rRe;
-                float[] xi = c == 0 ? lIm : rIm;
-                int mo = 2 * c * plane;
+                int re = 2 * c * plane;
+                int im = re + plane;
                 for (int i = 0; i < plane; i++) {
-                    float mr = mask[mo + i];
-                    float mi = mask[mo + plane + i];
-                    float vr = mr * xr[i] - mi * xi[i];
-                    float vi = mr * xi[i] + mi * xr[i];
-                    instRe[i] = xr[i] - vr;
-                    instIm[i] = xi[i] - vi;
+                    float xr = spec[re + i];
+                    float xi = spec[im + i];
+                    float mr = mask[re + i];
+                    float mi = mask[im + i];
+                    float vr = mr * xr - mi * xi;
+                    float vi = mr * xi + mi * xr;
+                    spec[re + i] = xr - vr;
+                    spec[im + i] = xi - vi;
                 }
-                Stft.inverse(instRe, instIm, t, WINDOW, mono);
-                for (int i = 0; i < n; i++) {
-                    out[2 * (start + i) + c] += mono[i] * weight(i, first, last);
+                Stft.inverse(spec, re, spec, im, t, WINDOW, mono, ws);
+                for (int i = 0; i < have; i++) {
+                    out[2 * i + c] += mono[i] * weight(i, first, last);
                 }
             }
-            progress.onProgress((k + 1) * 100 / windows);
+
+            int ready = last ? have : STEP;
+            if (ready > 0) sink.write(out, ready);
+            total += ready;
+            progress.onProgress(last ? 100 : (int) Math.min(99, (k + 1) * 100 / expectedWindows));
+            if (last) return total;
+
+            System.arraycopy(out, 2 * STEP, tail, 0, tail.length);
+            for (float[] channel : in) System.arraycopy(channel, STEP, channel, 0, OVERLAP);
+            have -= STEP;
         }
-        return out;
     }
 
     /** Crossfade weight of window sample {@code i}: fade-in x fade-out (see dsp._crossfade). */

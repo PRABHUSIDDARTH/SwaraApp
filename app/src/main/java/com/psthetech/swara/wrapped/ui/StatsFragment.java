@@ -1,8 +1,8 @@
 package com.psthetech.swara.wrapped.ui;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -15,6 +15,7 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.navigation.Navigation;
 
@@ -44,6 +45,7 @@ public class StatsFragment extends Fragment {
     private LinearLayout content;
     private ProgressBar loading;
     @Nullable private Period current;
+    @Nullable private WrappedStats stats;
     private int request;
 
     @Nullable
@@ -63,39 +65,73 @@ public class StatsFragment extends Fragment {
         group.addOnButtonCheckedListener((g, id, checked) -> {
             if (checked) load(id);
         });
-        DesignTokens tokens = MorphismThemeManager.getInstance().getCurrentTokens();
-        if (tokens != null) {
-            view.setBackgroundColor(tokens.getBackgroundColor());
+        MorphismThemeManager.getInstance().getDesignTokens().observe(getViewLifecycleOwner(), tokens -> {
+            if (tokens == null) return;
+            view.setBackground(tokens.createAmbientDrawable());
             ((TextView) view.findViewById(R.id.tvStatsTitle)).setTextColor(tokens.getTextPrimaryColor());
-        }
+            ((android.widget.ImageView) view.findViewById(R.id.btnStatsBack))
+                    .setColorFilter(tokens.getIconPrimaryColor());
+            loading.setIndeterminateTintList(ColorStateList.valueOf(tokens.getReadableAccentColor()));
+            int[][] states = {{android.R.attr.state_checked}, {}};
+            ColorStateList labels = new ColorStateList(states,
+                    new int[]{tokens.getOnAccentColor(), tokens.getTextPrimaryColor()});
+            ColorStateList fills = new ColorStateList(states,
+                    new int[]{tokens.getAccentColor(), tokens.getSurfaceColor()});
+            for (int i = 0; i < group.getChildCount(); i++) {
+                MaterialButton button = (MaterialButton) group.getChildAt(i);
+                button.setTextColor(labels);
+                button.setBackgroundTintList(fills);
+                button.setStrokeColor(ColorStateList.valueOf(tokens.getStrokeColor()));
+            }
+            if (stats != null) render(stats);
+        });
         load(group.getCheckedButtonId());
     }
 
     private void load(int buttonId) {
         final int req = ++request;
+        stats = null;
         loading.setVisibility(View.VISIBLE);
         content.removeAllViews();
         Context app = requireContext().getApplicationContext();
         SwaraApplication.getInstance().getIoExecutor().execute(() -> {
-            RecapRepository repo = new RecapRepository(app);
-            Period p = buttonId == R.id.periodYear ? RecapRepository.thisYear()
-                    : buttonId == R.id.periodAll ? repo.allTime() : RecapRepository.thisMonth();
-            WrappedStats s = repo.statsFor(p);
-            if (!isAdded()) return;
-            requireActivity().runOnUiThread(() -> {
-                if (!isAdded() || req != request) return;
-                current = p;
-                loading.setVisibility(View.GONE);
-                render(s);
-            });
+            try {
+                RecapRepository repo = new RecapRepository(app);
+                Period p = buttonId == R.id.periodYear ? RecapRepository.thisYear()
+                        : buttonId == R.id.periodAll ? repo.allTime() : RecapRepository.thisMonth();
+                WrappedStats s = repo.statsFor(p);
+                ContextCompat.getMainExecutor(app).execute(() -> {
+                    if (getView() == null || req != request) return;
+                    current = p;
+                    stats = s;
+                    loading.setVisibility(View.GONE);
+                    render(s);
+                });
+            } catch (RuntimeException failure) {
+                ContextCompat.getMainExecutor(app).execute(() -> {
+                    if (getView() == null || req != request) return;
+                    loading.setVisibility(View.GONE);
+                    Context context = requireContext();
+                    DesignTokens tokens = MorphismThemeManager.getInstance().getCurrentTokens();
+                    TextView error = text(context, getString(R.string.wrapped_load_failed), 18,
+                            tokens != null ? tokens.getTextPrimaryColor() : 0xFFFFFFFF, false, 24);
+                    error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+                    content.addView(error);
+                    MaterialButton retry = new MaterialButton(context);
+                    retry.setText(R.string.wrapped_retry);
+                    retry.setOnClickListener(v -> load(buttonId));
+                    content.addView(retry);
+                });
+            }
         });
     }
 
     private void render(WrappedStats s) {
+        content.removeAllViews();
         DesignTokens t = MorphismThemeManager.getInstance().getCurrentTokens();
         int primary = t != null ? t.getTextPrimaryColor() : 0xFFFFFFFF;
         int secondary = t != null ? t.getTextSecondaryColor() : 0xB3FFFFFF;
-        int accent = t != null ? t.getAccentColor() : 0xFFFFC300;
+        int accent = t != null ? t.getReadableAccentColor() : 0xFFFFC300;
         Context c = requireContext();
 
         if (s.totalMs < SlidePlan.MIN_TOTAL_MS) {
@@ -133,6 +169,10 @@ public class StatsFragment extends Fragment {
 
         MaterialButton play = new MaterialButton(c);
         play.setText(R.string.wrapped_play);
+        if (t != null) {
+            play.setBackgroundTintList(ColorStateList.valueOf(t.getAccentColor()));
+            play.setTextColor(t.getOnAccentColor());
+        }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
         lp.topMargin = dp(28);
         play.setLayoutParams(lp);
@@ -140,6 +180,13 @@ public class StatsFragment extends Fragment {
             if (current != null) startActivity(WrappedStoryActivity.forPeriod(requireContext(), current));
         });
         content.addView(play);
+    }
+
+    @Override
+    public void onDestroyView() {
+        request++;
+        stats = null;
+        super.onDestroyView();
     }
 
     private String title(WrappedStats s, long id) {
@@ -190,14 +237,13 @@ public class StatsFragment extends Fragment {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(0, dp(8), 0, 0);
-        l.addView(text(c, label + "  " + Math.round(share * 100) + "%", 15, primary, false, 0));
-        View track = new View(c);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(accent);
-        g.setCornerRadius(dp(6));
-        track.setBackground(g);
-        int width = Math.max(dp(10), Math.round((getResources().getDisplayMetrics().widthPixels - dp(48)) * share));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(width, dp(12));
+        l.addView(text(c, label + "  " + NumberFormat.getPercentInstance().format(share), 15, primary, false, 0));
+        ProgressBar track = new ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal);
+        track.setMax(1000);
+        track.setProgress(Math.round(share * 1000));
+        track.setProgressTintList(ColorStateList.valueOf(accent));
+        track.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(12));
         lp.topMargin = dp(4);
         track.setLayoutParams(lp);
         l.addView(track);

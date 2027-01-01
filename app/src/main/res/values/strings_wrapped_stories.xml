@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wrapped_load_failed">Couldn’t load listening history.</string>
+    <string name="wrapped_retry">Try again</string>
+    <string name="wrapped_previous_chapter">Previous chapter</string>
+    <string name="wrapped_next_chapter">Next chapter</string>
+    <string name="wrapped_pause_story">Pause story</string>
+    <string name="wrapped_resume_story">Resume story</string>
+    <string name="wrapped_cover_tag">Listening recap · %1$s</string>
+    <string name="wrapped_cover_title">A year in your ears</string>
+    <string name="wrapped_cover_title_short">Your listening story</string>
+    <string name="wrapped_opening_track">Opening track</string>
+    <string name="wrapped_opening_date">From your first recorded listening day, %1$s</string>
+    <string name="wrapped_year_timeline">Month by month</string>
+    <string name="wrapped_peak_month">%1$s in your busiest month</string>
+    <string name="wrapped_year_comparison">%1$s this year · %2$s by the same date last year</string>
+    <string name="wrapped_under_minute">Under a minute</string>
+    <string name="wrapped_minutes_value">%1$s min</string>
+    <string name="wrapped_minutes_context">%1$s tracks · %2$s listening days</string>
+    <string name="wrapped_chapters">Chapters</string>
+    <string name="wrapped_details">Listening details</string>
+    <string name="wrapped_track_plays">%1$s plays</string>
+    <string name="wrapped_track_first_day">First recorded this period on %1$s</string>
+    <string name="wrapped_chapter_mood">Your dominant mood</string>
+    <string name="wrapped_chapter_vibe">Vibe sessions</string>
+    <string name="wrapped_chapter_habits">Listening habits</string>
+    <string name="wrapped_chapter_repeat">Repeats and skips</string>
+    <string name="wrapped_chapter_discovery">Discoveries</string>
+    <string name="wrapped_chapter_personality">Listening personality</string>
+    <string name="wrapped_chapter_summary">Summary</string>
+    <string name="wrapped_skip_context">%1$s early exits out of %2$s starts</string>
+    <string name="wrapped_skip_separate">%1$s early exits · %2$s recorded starts</string>
+    <string name="wrapped_skip_count">%1$s early exits</string>
+</resources>

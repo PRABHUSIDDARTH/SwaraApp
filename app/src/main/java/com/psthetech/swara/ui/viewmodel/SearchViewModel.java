@@ -20,38 +20,21 @@ import com.psthetech.swara.domain.model.SearchResults;
 import com.psthetech.swara.domain.model.Song;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
-/**
- * ViewModel dedicated to search.
- *
- * Architecture:
- *  - Single query triggers concurrent search across MediaStore (Songs + Albums + Artists)
- *    and Room (Playlists).
- *  - 300ms debounce via Handler — prevents MediaStore overload on rapid typing.
- *  - Results are aggregated into SearchResults and posted to main thread via LiveData.
- *  - All I/O on IoExecutor (MediaStore) or DbExecutor (Room).
- *  - No Kotlin, no coroutines.
- */
+/** Debounces library search and publishes results for the latest input only. */
 public class SearchViewModel extends AndroidViewModel {
-
     private static final int DEBOUNCE_MS = 300;
 
     private final MusicRepository musicRepository;
     private final PlaylistRepository playlistRepository;
-
-    private final MutableLiveData<SearchResults> searchResults =
-            new MutableLiveData<>(SearchResults.empty());
-    private final MutableLiveData<Boolean> isSearching = new MutableLiveData<>(false);
-
-    private final Handler debounceHandler = new Handler(Looper.getMainLooper());
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final MutableLiveData<State> state = new MutableLiveData<>(
+            new State("", false, false, SearchResults.empty()));
+    private Request current;
     private Runnable pendingSearch;
-
-    // Current query — used to guard against stale results
-    private volatile String lastQuery = "";
 
     public SearchViewModel(@NonNull Application application) {
         super(application);
@@ -59,123 +42,123 @@ public class SearchViewModel extends AndroidViewModel {
         playlistRepository = new PlaylistRepository(AppDatabase.getInstance(application));
     }
 
-    // ===== Public API =====
+    public LiveData<State> getState() {
+        return state;
+    }
 
-    /** Call this when the user types. Triggers debounced search. */
     public void search(String rawQuery) {
-        final String query = rawQuery == null ? "" : rawQuery.trim();
-
-        // Cancel any pending debounced search
-        if (pendingSearch != null) {
-            debounceHandler.removeCallbacks(pendingSearch);
-        }
-
-        if (query.isEmpty()) {
-            lastQuery = "";
-            searchResults.setValue(SearchResults.empty());
-            isSearching.setValue(false);
-            return;
-        }
-
-        isSearching.setValue(true);
-
-        pendingSearch = () -> {
-            lastQuery = query;
-            executeSearch(query);
-        };
-        debounceHandler.postDelayed(pendingSearch, DEBOUNCE_MS);
+        String query = rawQuery == null ? "" : rawQuery.trim();
+        State previous = state.getValue();
+        if (previous != null && previous.query.equals(query)) return;
+        submit(query, true);
     }
 
-    public LiveData<SearchResults> getSearchResults() { return searchResults; }
-    public LiveData<Boolean> getIsSearching() { return isSearching; }
+    public void searchNow(String rawQuery) {
+        submit(rawQuery == null ? "" : rawQuery.trim(), false);
+    }
 
-    // ===== Internal =====
+    private void submit(String query, boolean debounce) {
+        if (pendingSearch != null) main.removeCallbacks(pendingSearch);
+        current = query.isEmpty() ? null : new Request(query);
+        state.setValue(new State(query, current != null, false, SearchResults.empty()));
+        if (current == null) return;
+        Request request = current;
+        if (debounce) {
+            pendingSearch = () -> execute(request);
+            main.postDelayed(pendingSearch, DEBOUNCE_MS);
+        } else {
+            execute(request);
+        }
+    }
 
-    private void executeSearch(String query) {
-        // Use an array to track partial completion safely
-        final String lower = query.toLowerCase(Locale.getDefault());
-        final Object[] lock = new Object[1];
-        lock[0] = new PendingSearchState();
+    private void execute(Request request) {
+        if (current != request) return;
+        String lower = request.query.toLowerCase(Locale.getDefault());
+        // MusicRepository calls back on the main thread.
+        musicRepository.searchAllCategories(lower, new MusicRepository.SearchCallback() {
+            @Override
+            public void onResult(List<Song> songs, List<Album> albums, List<Artist> artists) {
+                request.songs = songs;
+                request.albums = albums;
+                request.artists = artists;
+                request.mediaStoreReady = true;
+                publish(request);
+            }
 
-        // Search MediaStore (songs → albums + artists derived client-side)
-        musicRepository.searchAllCategories(lower,
-                new MusicRepository.SearchCallback() {
-                    @Override
-                    public void onResult(List<Song> songs, List<Album> albums, List<Artist> artists) {
-                        synchronized (lock[0]) {
-                            PendingSearchState state = (PendingSearchState) lock[0];
-                            state.songs = songs;
-                            state.albums = albums;
-                            state.artists = artists;
-                            state.mediaStoreReady = true;
-                            maybePublish(query, state);
-                        }
-                    }
+            @Override
+            public void onError() {
+                request.failed = true;
+                request.mediaStoreReady = true;
+                publish(request);
+            }
+        });
 
-                    @Override
-                    public void onError() {
-                        synchronized (lock[0]) {
-                            PendingSearchState state = (PendingSearchState) lock[0];
-                            state.mediaStoreReady = true;
-                            maybePublish(query, state);
-                        }
-                    }
-                });
-
-        // Search Room playlists (background thread)
         SwaraApplication.getInstance().getDbExecutor().execute(() -> {
-            List<Playlist> allPlaylists = playlistRepository.getAllPlaylistsBlocking();
-            List<Playlist> matched = new ArrayList<>();
-            for (Playlist p : allPlaylists) {
-                if (p.name != null && p.name.toLowerCase(Locale.getDefault()).contains(lower)) {
-                    matched.add(p);
+            List<Playlist> matches = new ArrayList<>();
+            boolean failed = false;
+            try {
+                for (Playlist playlist : playlistRepository.getAllPlaylistsBlocking()) {
+                    if (playlist.name != null && playlist.name.toLowerCase(Locale.getDefault()).contains(lower)) {
+                        matches.add(playlist);
+                    }
                 }
+            } catch (RuntimeException error) {
+                android.util.Log.w("SwaraSearch", "Could not search playlists", error);
+                failed = true;
             }
-            synchronized (lock[0]) {
-                PendingSearchState state = (PendingSearchState) lock[0];
-                state.playlists = matched;
-                state.roomReady = true;
-                maybePublish(query, state);
-            }
+            boolean lookupFailed = failed;
+            main.post(() -> {
+                request.playlists = matches;
+                request.failed |= lookupFailed;
+                request.roomReady = true;
+                publish(request);
+            });
         });
     }
 
-    /**
-     * Called from both async callbacks (MediaStore + Room). Publishes results only when
-     * both sources are ready AND the query hasn't been superseded.
-     * Must be called inside synchronized(lock).
-     */
-    private void maybePublish(String query, PendingSearchState state) {
-        if (!state.mediaStoreReady || !state.roomReady) return;
-
-        // Check the query is still current (user may have typed more)
-        if (!query.equals(lastQuery)) return;
-
-        SearchResults results = new SearchResults(
-                state.songs, state.albums, state.artists, state.playlists);
-
-        debounceHandler.post(() -> {
-            isSearching.setValue(false);
-            searchResults.setValue(results);
-        });
+    private void publish(Request request) {
+        if (request.canPublish(current)) {
+            state.setValue(new State(request.query, false, request.failed,
+                    new SearchResults(request.songs, request.albums, request.artists, request.playlists)));
+        }
     }
 
     @Override
     protected void onCleared() {
-        super.onCleared();
-        if (pendingSearch != null) {
-            debounceHandler.removeCallbacks(pendingSearch);
+        if (pendingSearch != null) main.removeCallbacks(pendingSearch);
+        current = null;
+    }
+
+    public static final class State {
+        public final String query;
+        public final boolean loading;
+        public final boolean failed;
+        public final SearchResults results;
+
+        State(String query, boolean loading, boolean failed, SearchResults results) {
+            this.query = query;
+            this.loading = loading;
+            this.failed = failed;
+            this.results = results;
         }
     }
 
-    // ===== Inner state holder =====
+    static final class Request {
+        final String query;
+        List<Song> songs = Collections.emptyList();
+        List<Album> albums = Collections.emptyList();
+        List<Artist> artists = Collections.emptyList();
+        List<Playlist> playlists = Collections.emptyList();
+        boolean mediaStoreReady;
+        boolean roomReady;
+        boolean failed;
 
-    private static class PendingSearchState {
-        List<Song>    songs    = new ArrayList<>();
-        List<Album>   albums   = new ArrayList<>();
-        List<Artist>  artists  = new ArrayList<>();
-        List<Playlist> playlists = new ArrayList<>();
-        boolean mediaStoreReady = false;
-        boolean roomReady       = false;
+        Request(String query) {
+            this.query = query;
+        }
+
+        boolean canPublish(Request latest) {
+            return this == latest && mediaStoreReady && roomReady;
+        }
     }
 }

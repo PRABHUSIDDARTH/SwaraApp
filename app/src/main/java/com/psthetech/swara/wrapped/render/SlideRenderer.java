@@ -30,6 +30,7 @@ import com.psthetech.swara.wrapped.SongInfo;
 import com.psthetech.swara.wrapped.TitleCleaner;
 import com.psthetech.swara.wrapped.WrappedStats;
 
+import java.text.DateFormat;
 import java.text.DateFormatSymbols;
 import java.text.NumberFormat;
 import java.util.Calendar;
@@ -37,7 +38,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Draws one Rhythm Pop Wrapped slide. The single drawing path for the story screen, the shared
+ * Draws one Swara Wrapped slide. The single drawing path for the story screen, the shared
  * PNG and the video frames: everything is laid out on a 1080×1920 logical canvas and scaled.
  * {@code progress} (0..1) drives the slide's entry animation; 1 is the settled frame.
  */
@@ -53,6 +54,7 @@ public final class SlideRenderer {
     private final Typeface condensed = Typeface.create("sans-serif-condensed", Typeface.BOLD);
     private final Typeface medium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private int accent;
     private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
 
     public SlideRenderer(@NonNull Context context) {
@@ -74,12 +76,16 @@ public final class SlideRenderer {
         float p = clamp01(progress);
         c.save();
         c.scale(widthPx / (float) W, heightPx / (float) H);
-        int[] pair = RhythmPopPalette.pair(t.ordinal());
-        int ink = RhythmPopPalette.textOn(pair);
-        background(c, pair, p);
+        int[] colors = RhythmPopPalette.colors(t.ordinal());
+        int ink = RhythmPopPalette.PAPER;
+        accent = colors[2];
+        background(c, colors);
+        masthead(c);
         switch (t) {
             case INTRO: intro(c, s, ink, p); break;
+            case OPENING_TRACK: openingTrack(c, s, ink, p, art); break;
             case MINUTES: minutes(c, s, ink, p); break;
+            case YEAR_TIMELINE: yearTimeline(c, s, ink, p); break;
             case TOP_SONGS: topSongs(c, s, ink, p, art); break;
             case TOP_ARTISTS: topArtists(c, s, ink, p); break;
             case TOP_ALBUM: topAlbum(c, s, ink, p, art); break;
@@ -92,43 +98,47 @@ public final class SlideRenderer {
             case PERSONALITY: personality(c, s, ink, p); break;
             case SUMMARY: summary(c, s, ink, p, art); break;
         }
-        footer(c, ink);
+        footer(c);
         c.restore();
     }
 
     // ===== Frame =====
 
-    private void background(Canvas c, int[] pair, float p) {
-        fill.setShader(new LinearGradient(0, 0, W * 0.6f, H, pair[0], pair[1], Shader.TileMode.CLAMP));
+    private void background(Canvas c, int[] colors) {
+        fill.setShader(new LinearGradient(0, 0, W, H, colors[0], colors[1], Shader.TileMode.CLAMP));
         c.drawRect(0, 0, W, H, fill);
         fill.setShader(null);
-        // Two soft blobs that drift as the slide settles.
-        float drift = ease(p) * 60f;
-        fill.setColor(0x33FFFFFF);
-        c.drawCircle(W * 0.92f - drift, H * 0.12f + drift, 300f, fill);
-        fill.setColor(0x22000000);
-        c.drawCircle(W * 0.08f + drift, H * 0.62f - drift * 0.5f, 240f, fill);
+        fill.setColor(withAlpha(accent, 0.09f));
+        for (int i = 0; i < 6; i++) {
+            float x = 720f + i * 72f;
+            c.drawLine(x + 220f, 0f, x, 500f, fill);
+        }
+    }
+
+    private void masthead(Canvas c) {
+        text.setTypeface(condensed);
+        text.setTextSize(35f);
+        text.setLetterSpacing(0.2f);
+        text.setColor(accent);
+        c.drawText(str(R.string.wrapped_footer).toUpperCase(Locale.getDefault()), PAD, 170f, text);
+        text.setLetterSpacing(0f);
+        fill.setColor(withAlpha(accent, 0.44f));
+        c.drawRect(PAD, 197f, W - PAD, 200f, fill);
     }
 
     private void tag(Canvas c, String label, int ink, float y) {
         text.setTypeface(condensed);
-        text.setTextSize(44f);
-        float w = text.measureText(label);
-        RectF r = new RectF(PAD, y - 58f, PAD + w + 56f, y + 22f);
-        fill.setColor(ink == RhythmPopPalette.INK ? 0xFF160A26 : 0xFFFFFFFF);
-        c.drawRoundRect(r, 40f, 40f, fill);
-        text.setColor(ink == RhythmPopPalette.INK ? 0xFFFFFFFF : 0xFF160A26);
-        c.drawText(label, PAD + 28f, y, text);
+        text.setTextSize(42f);
+        text.setColor(accent);
+        c.drawText(TextUtils.ellipsize(label, text, W - 2 * PAD - 40f,
+                TextUtils.TruncateAt.END).toString(), PAD + 34f, y, text);
+        fill.setColor(accent);
+        c.drawRect(PAD, y - 32f, PAD + 8f, y + 2f, fill);
     }
 
-    private void footer(Canvas c, int ink) {
-        text.setTypeface(condensed);
-        text.setTextSize(34f);
-        text.setLetterSpacing(0.18f);
-        text.setColor(withAlpha(ink, 0.8f));
-        String f = str(R.string.wrapped_footer);
-        c.drawText(f, W - PAD - text.measureText(f), H - 70f, text);
-        text.setLetterSpacing(0f);
+    private void footer(Canvas c) {
+        fill.setColor(withAlpha(accent, 0.36f));
+        c.drawRect(PAD, H - 79f, W - PAD, H - 76f, fill);
     }
 
     /** The slide's one bold element: an oversized word or number bleeding off the bottom-left. */
@@ -194,9 +204,12 @@ public final class SlideRenderer {
             float y = top + i * rowH + (1f - ease(local)) * 50f;
             text.setTypeface(black);
             text.setTextSize(rowH * 0.62f);
-            text.setColor(withAlpha(ink, ease(local)));
+            text.setColor(withAlpha(accent, ease(local)));
+            fill.setColor(withAlpha(ink, 0.18f * ease(local)));
+            c.drawRect(PAD, y + rowH * 0.22f, W - PAD, y + rowH * 0.22f + 2f, fill);
             String n = String.valueOf(i + 1);
             c.drawText(n, PAD, y, text);
+            text.setColor(withAlpha(ink, ease(local)));
             text.setTypeface(condensed);
             text.setTextSize(rowH * 0.46f);
             float x = PAD + rowH * 0.75f;
@@ -211,8 +224,9 @@ public final class SlideRenderer {
         RectF r = new RectF(cx - box.width() / 2 * scale, cy - box.height() / 2 * scale,
                 cx + box.width() / 2 * scale, cy + box.height() / 2 * scale);
         if (art == null) {
-            fill.setColor(withAlpha(ink, 0.18f));
+            fill.setColor(withAlpha(accent, 0.13f));
             c.drawRoundRect(r, 44f, 44f, fill);
+            record(c, cx, cy, r.width() * 0.37f, p);
             return;
         }
         BitmapShader sh = new BitmapShader(art, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
@@ -228,10 +242,81 @@ public final class SlideRenderer {
 
     // ===== Slides =====
 
+    private void record(Canvas c, float cx, float cy, float radius, float p) {
+        fill.setStyle(Paint.Style.STROKE);
+        fill.setStrokeWidth(Math.max(3f, radius * 0.018f));
+        RectF disc = new RectF();
+        for (int i = 0; i < 7; i++) {
+            float r = radius * (1f - i * 0.105f);
+            disc.set(cx - r, cy - r, cx + r, cy + r);
+            fill.setColor(withAlpha(accent, i % 3 == 0 ? 0.8f : 0.28f));
+            c.drawArc(disc, -81f + i * 17f + 32f * ease(p), 288f, false, fill);
+        }
+        fill.setStyle(Paint.Style.FILL);
+        fill.setColor(accent);
+        c.drawCircle(cx, cy, radius * 0.1f, fill);
+    }
+
     private void intro(Canvas c, WrappedStats s, int ink, float p) {
-        float y = wrapped(c, str(R.string.wrapped_intro_title, periodName(s.period)), ink, 104f, black, 420f, ease(p), 3);
-        paragraph(c, str(R.string.wrapped_intro_sub), ink, 54f, medium, y + 70f, 0.85f * ease(p));
-        giant(c, periodShort(s.period), ink, p, H - 230f);
+        tag(c, str(R.string.wrapped_cover_tag, periodName(s.period)), ink, 352f);
+        wrapped(c, str(s.period.kind == Period.Kind.YEAR
+                ? R.string.wrapped_cover_title : R.string.wrapped_cover_title_short), ink, 141f, black, 417f, ease(p), 2);
+        record(c, 710f, 1200f, 440f, p);
+        paragraph(c, str(R.string.wrapped_intro_sub), ink, 54f, medium, 1700f, 0.92f * ease(p));
+    }
+
+    private void openingTrack(Canvas c, WrappedStats s, int ink, float p, @Nullable Bitmap art) {
+        tag(c, str(R.string.wrapped_opening_track), ink, 300f);
+        artwork(c, art, new RectF(PAD, 395f, PAD + 720f, 1115f), p, ink);
+        float y = wrapped(c, songTitle(s, s.openingSongId), ink, 90f, black, 1190f, ease(p), 2);
+        y = paragraph(c, songArtist(s, s.openingSongId), ink, 56f, medium, y + 72f, ease(p));
+        wrapped(c, str(R.string.wrapped_opening_date, formatDay(s.openingDay)), accent, 50f, medium,
+                y + 35f, ease(p), 2);
+    }
+
+    private void yearTimeline(Canvas c, WrappedStats s, int ink, float p) {
+        tag(c, str(R.string.wrapped_year_timeline), ink, 300f);
+        if (s.monthMs.isEmpty()) return;
+        int peak = 0;
+        for (int i = 1; i < s.monthMs.size(); i++) {
+            if (s.monthMs.get(i) > s.monthMs.get(peak)) peak = i;
+        }
+        DateFormatSymbols names = new DateFormatSymbols(Locale.getDefault());
+        float titleBottom = wrapped(c, names.getMonths()[peak], ink, 124f, black, 405f, ease(p), 2);
+        wrapped(c, str(R.string.wrapped_peak_month, formatListeningTime(s.monthMs.get(peak))), accent,
+                52f, medium, titleBottom + 18f, ease(p), 2);
+        float chartBottom = 1330f;
+        float step = (W - 2 * PAD) / s.monthMs.size();
+        long max = Math.max(1, s.monthMs.get(peak));
+        text.setTypeface(condensed);
+        text.setTextSize(Math.min(29f, step * 0.36f));
+        for (int i = 0; i < s.monthMs.size(); i++) {
+            float x = PAD + step * i;
+            float height = 480f * s.monthMs.get(i) / max * ease(p);
+            fill.setColor(withAlpha(accent, i == peak ? 1f : 0.46f));
+            c.drawRect(x + 5f, chartBottom - Math.max(height, 3f),
+                    x + step - 5f, chartBottom, fill);
+            String label = TextUtils.ellipsize(names.getShortMonths()[i], text, step - 3f,
+                    TextUtils.TruncateAt.END).toString();
+            text.setColor(ink);
+            c.drawText(label, x + (step - text.measureText(label)) / 2f, chartBottom + 54f, text);
+        }
+        if (s.previousYearMs > 0) {
+            wrapped(c, str(R.string.wrapped_year_comparison, formatListeningTime(s.totalMs),
+                            formatListeningTime(s.previousYearMs)), ink, 52f, medium, 1510f, ease(p), 3);
+        }
+    }
+
+    private String formatListeningTime(long millis) {
+        return millis < 60_000L ? str(R.string.wrapped_under_minute)
+                : str(R.string.wrapped_minutes_value, number(millis / 60_000L));
+    }
+
+    public static String formatDay(int day) {
+        Calendar date = Calendar.getInstance();
+        date.clear();
+        date.set(Day.year(day), Day.month(day) - 1, Day.dom(day));
+        return DateFormat.getDateInstance(DateFormat.MEDIUM).format(date.getTime());
     }
 
     private void minutes(Canvas c, WrappedStats s, int ink, float p) {
@@ -239,8 +324,8 @@ public final class SlideRenderer {
         long minutes = s.totalMs / 60_000L;
         long shown = Math.round(minutes * ease(p));
         paragraph(c, str(R.string.wrapped_minutes_unit), ink, 72f, condensed, 1310f, 1f);
-        int movies = (int) Math.max(1, minutes / 150);
-        paragraph(c, plural(R.plurals.wrapped_movies, movies, movies), ink, 50f, medium, 1395f, 0.85f * ease(p));
+        paragraph(c, str(R.string.wrapped_minutes_context, number(s.distinctSongs), number(s.listeningDays)),
+                accent, 50f, medium, 1410f, ease(p));
         giant(c, number(shown), ink, p, 1150f);
     }
 
@@ -329,15 +414,28 @@ public final class SlideRenderer {
         float y = 300f;
         if (s.mostRepeatedSongId != -1) {
             tag(c, str(R.string.wrapped_tag_repeat), ink, y);
-            y = wrapped(c, songTitle(s, s.mostRepeatedSongId), ink, 130f, black, y + 70f, ease(p), 2);
+            y = wrapped(c, songTitle(s, s.mostRepeatedSongId), ink, 105f, black, y + 70f, ease(p), 2);
             y = wrapped(c, str(R.string.wrapped_repeat_line, songArtist(s, s.mostRepeatedSongId),
                     s.mostRepeatedCount), ink, 50f, medium, y + 24f, 0.85f * ease(p), 2);
-            y += 180f;
+            y += 108f;
         }
         if (s.mostSkippedSongId != -1) {
             tag(c, str(R.string.wrapped_skip_title), ink, y);
-            y = wrapped(c, songTitle(s, s.mostSkippedSongId), ink, 130f, black, y + 70f, ease(p), 2);
-            paragraph(c, songArtist(s, s.mostSkippedSongId), ink, 50f, medium, y + 60f, 0.85f * ease(p));
+            y = wrapped(c, songTitle(s, s.mostSkippedSongId), ink, 105f, black, y + 70f, ease(p), 2);
+            String artist = songArtist(s, s.mostSkippedSongId);
+            if (!artist.isEmpty()) y = paragraph(c, artist, ink, 50f, medium, y + 52f, 0.85f * ease(p));
+            if (s.mostSkippedCount > 0) {
+                String count = number(s.mostSkippedCount);
+                String summary;
+                if (s.mostSkippedStarts >= s.mostSkippedCount) {
+                    summary = str(R.string.wrapped_skip_context, count, number(s.mostSkippedStarts));
+                } else if (s.mostSkippedStarts > 0) {
+                    summary = str(R.string.wrapped_skip_separate, count, number(s.mostSkippedStarts));
+                } else {
+                    summary = str(R.string.wrapped_skip_count, count);
+                }
+                wrapped(c, summary, accent, 47f, medium, y + 35f, ease(p), 2);
+            }
         }
     }
 
@@ -406,6 +504,92 @@ public final class SlideRenderer {
     }
 
     // ===== Helpers =====
+
+    /** The information drawn into the chapter, available to screen readers as text. */
+    public String describeChapter(SlideType chapter, WrappedStats s) {
+        List<String> details = new java.util.ArrayList<>();
+        switch (chapter) {
+            case INTRO:
+                details.add(periodName(s.period));
+                details.add(str(R.string.wrapped_intro_sub));
+                break;
+            case OPENING_TRACK:
+                details.add(songTitle(s, s.openingSongId));
+                details.add(songArtist(s, s.openingSongId));
+                details.add(str(R.string.wrapped_opening_date, formatDay(s.openingDay)));
+                break;
+            case MINUTES:
+                details.add(formatListeningTime(s.totalMs));
+                details.add(str(R.string.wrapped_minutes_context, number(s.distinctSongs), number(s.listeningDays)));
+                break;
+            case YEAR_TIMELINE:
+                String[] months = new DateFormatSymbols(Locale.getDefault()).getMonths();
+                for (int i = 0; i < Math.min(months.length, s.monthMs.size()); i++) {
+                    details.add(months[i] + ": " + formatListeningTime(s.monthMs.get(i)));
+                }
+                if (s.previousYearMs > 0) details.add(str(R.string.wrapped_year_comparison,
+                        formatListeningTime(s.totalMs), formatListeningTime(s.previousYearMs)));
+                break;
+            case TOP_SONGS:
+                details.addAll(songTitles(s, s.topSongIds));
+                break;
+            case TOP_ARTISTS:
+                details.addAll(s.topArtistNames);
+                break;
+            case TOP_ALBUM:
+                SongInfo album = firstOfAlbum(s);
+                if (album != null) {
+                    details.add(TitleCleaner.clean(album.album));
+                    details.add(TitleCleaner.clean(album.artist));
+                }
+                break;
+            case MOOD_MIX:
+            case MOOD_OF_PERIOD:
+                NumberFormat percent = NumberFormat.getPercentInstance();
+                if (s.moodKnownMs > 0) for (MoodBucket mood : MoodBucket.values()) {
+                    Long time = s.moodMs.get(mood);
+                    details.add(moodName(mood) + ": " + percent.format(time == null ? 0 : time / (double) s.moodKnownMs));
+                }
+                break;
+            case VIBE:
+                details.add(plural(R.plurals.wrapped_vibe_sessions, s.vibeStarts));
+                if (s.topVibeSongId != -1) details.add(str(R.string.wrapped_vibe_fav, songTitle(s, s.topVibeSongId)));
+                break;
+            case HABITS:
+                if (s.peakHour >= 0) details.add(str(R.string.wrapped_habit_peak) + ": " + hourName(s.peakHour));
+                if (s.busiestWeekday >= 0) details.add(str(R.string.wrapped_habit_day) + ": " + weekdayName(s.busiestWeekday));
+                details.add(str(R.string.wrapped_habit_streak) + ": "
+                        + plural(R.plurals.wrapped_days_in_row, s.longestStreakDays, s.longestStreakDays));
+                break;
+            case REPEAT_SKIP:
+                if (s.mostRepeatedSongId != -1) {
+                    details.add(songTitle(s, s.mostRepeatedSongId));
+                    details.add(str(R.string.wrapped_repeat_line, songArtist(s, s.mostRepeatedSongId), s.mostRepeatedCount));
+                }
+                if (s.mostSkippedSongId != -1) {
+                    details.add(str(R.string.wrapped_skip_title) + ": " + songTitle(s, s.mostSkippedSongId));
+                    if (s.mostSkippedCount > 0) details.add(str(R.string.wrapped_skip_count, number(s.mostSkippedCount)));
+                }
+                break;
+            case DISCOVERY:
+                details.add(plural(R.plurals.wrapped_new_songs, s.newSongs));
+                if (s.rediscoveredSongId != -1) details.add(str(R.string.wrapped_rediscovered, songTitle(s, s.rediscoveredSongId)));
+                break;
+            case PERSONALITY:
+                Personality type = Personality.of(s);
+                details.add(str(personalityName(type)));
+                details.add(str(personalityReason(type)));
+                break;
+            case SUMMARY:
+                details.add(formatListeningTime(s.totalMs));
+                details.addAll(songTitles(s, s.topSongIds.subList(0, Math.min(3, s.topSongIds.size()))));
+                if (!s.topArtistNames.isEmpty()) details.add(str(R.string.wrapped_summary_top_artist) + ": " + s.topArtistNames.get(0));
+                details.add(str(personalityName(Personality.of(s))));
+                break;
+        }
+        details.removeIf(String::isEmpty);
+        return TextUtils.join(". ", details);
+    }
 
     private List<String> songTitles(WrappedStats s, List<Long> ids) {
         java.util.List<String> out = new java.util.ArrayList<>();
@@ -520,6 +704,7 @@ public final class SlideRenderer {
     /** The song whose artwork a slide shows, or -1 for slides without artwork. */
     public static long artSongFor(@NonNull SlideType t, @NonNull WrappedStats s) {
         switch (t) {
+            case OPENING_TRACK: return s.openingSongId;
             case TOP_SONGS:
             case SUMMARY:
                 return s.topSongIds.isEmpty() ? -1 : s.topSongIds.get(0);

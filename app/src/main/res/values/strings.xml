@@ -374,7 +374,7 @@
     <string name="mood_energetic">Energetic</string>
     <string name="mood_clear">Clear</string>
     <string name="mood_saved">Saved</string>
-    <string name="settings_autoplay">Keep playing similar songs when the queue ends</string>
+    <string name="settings_autoplay">Keep playing other songs when the queue ends</string>
     <string name="settings_history_header">Listening history</string>
     <string name="settings_history_body">Your Wrapped stats live only on this phone. Save them to a file to keep them when you switch phones or reinstall.</string>
     <string name="settings_history_export">Save to file</string>
@@ -425,7 +425,7 @@
     </plurals>
     <string name="wrapped_tag_repeat">On repeat</string>
     <string name="wrapped_repeat_line">%1$s · played %2$d times again</string>
-    <string name="wrapped_skip_title">Skipped most</string>
+    <string name="wrapped_skip_title">Most early exits</string>
     <string name="wrapped_tag_discovery">New finds</string>
     <plurals name="wrapped_new_songs">
         <item quantity="one">new song</item>
@@ -508,6 +508,10 @@
         <item>Telugu</item>
         <item>Kannada</item>
         <item>Malayalam</item>
+        <item>Bengali</item>
+        <item>Marathi</item>
+        <item>Gujarati</item>
+        <item>Punjabi</item>
     </string-array>
     <string name="lan_title">Cross-platform access</string>
     <string name="lan_description">Browse a PC library or share this phone’s music over local Wi-Fi.</string>
@@ -535,4 +539,5 @@
     <string name="lan_analyzing">Analyzing songs on the PC…</string>
     <string name="lan_no_recommendations">The PC found no similar songs.</string>
     <string name="lan_error">Could not access the library or play the track. Check the IP address, pairing code, and local connection.</string>
+    <string name="lan_battery_hint">To stay connected with the screen off, open Battery and choose Unrestricted.</string>
 </resources>

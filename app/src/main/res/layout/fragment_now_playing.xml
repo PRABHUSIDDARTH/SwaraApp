@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Now Playing (portrait): artwork-tinted backdrop, large disc artwork, clear hierarchy
-     (title > artist > album), flat scrubber, glyph-only transport, five equal action slots.
+     (title > artist > album), flat scrubber, transport, and quick modes.
      Shared parts live in view_np_*.xml so portrait and landscape stay identical in behaviour. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"

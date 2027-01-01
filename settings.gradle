@@ -16,6 +16,17 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        exclusiveContent {
+            forRepository {
+                ivy {
+                    name = 'YtDlpReleases'
+                    url = uri('https://github.com/yt-dlp/yt-dlp/releases/download')
+                    patternLayout { artifact '[revision]/[artifact]' }
+                    metadataSources { artifact() }
+                }
+            }
+            filter { includeModule('org.yt-dlp', 'yt-dlp') }
+        }
     }
 }
 

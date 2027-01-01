@@ -23,7 +23,7 @@ def test_onnx_matches_torch_1e4(tmp_path):
     sess = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
     assert sess.get_inputs()[0].name == "audio" and sess.get_outputs()[0].name == "prob"
     for batch in (1, 5):  # dynamic batch axis
-        x = (torch.randn(batch, 16000) * 0.2).clamp(-1, 1)
+        x = (torch.randn(batch, 24000) * 0.2).clamp(-1, 1)
         with torch.no_grad():
             ref = m(x).numpy()
         out = sess.run(["prob"], {"audio": x.numpy()})[0]
@@ -49,7 +49,7 @@ def test_wakeword_json(tmp_path):
     write_config(path, GateResult(detection_rate=0.97, fa_per_hour=0.05, threshold=0.8, passed=True,
                                     negative_hours=12.5))
     assert json.load(open(path)) == {
-        "threshold": 0.8, "consecutive_hops": 2, "refractory_ms": 2000, "window": 16000,
+        "threshold": 0.8, "consecutive_hops": 2, "refractory_ms": 2000, "window": 24000,
         "hop": 1280, "detection_rate": 0.97, "false_triggers_per_hour": 0.05,
         "negative_hours": 12.5}
 
@@ -61,7 +61,7 @@ def test_onnx_latency_smoke(tmp_path):
     so = ort.SessionOptions()
     so.intra_op_num_threads = 1
     sess = ort.InferenceSession(path, so, providers=["CPUExecutionProvider"])
-    x = {"audio": (np.random.randn(1, 16000) * 0.1).astype(np.float32)}
+    x = {"audio": (np.random.randn(1, 24000) * 0.1).astype(np.float32)}
     for _ in range(5):
         sess.run(None, x)
     n = 50

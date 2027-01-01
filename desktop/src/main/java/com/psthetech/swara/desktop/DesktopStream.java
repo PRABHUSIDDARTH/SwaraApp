@@ -59,7 +59,7 @@ final class DesktopStream implements AutoCloseable {
                     count = end - start + 1;
                 }
             }
-            try (LanLibrary.Audio audio = peer.open(track, start, head ? 0 : count)) {
+            try (LanLibrary.Audio audio = open(peer, track, start, head ? 0 : count)) {
                 long size = audio.totalLength;
                 if (range != null && size >= 0 && start >= size) {
                     exchange.getResponseHeaders().set("Content-Range", "bytes */" + size);
@@ -78,10 +78,30 @@ final class DesktopStream implements AutoCloseable {
                 }
                 exchange.sendResponseHeaders(range != null && size >= 0 ? 206 : 200,
                         head || length == 0 ? -1 : length < 0 ? 0 : length);
-                if (!head && length != 0) audio.transferTo(exchange.getResponseBody());
+                if (head || length == 0) return;
+                if (length < 0) {
+                    audio.transferTo(exchange.getResponseBody());
+                    return;
+                }
+                long wanted = count;
+                long from = start;
+                ResumingCopy.copy(audio, offset -> peer.open(track, offset, wanted < 0 ? -1 : wanted - (offset - from)),
+                        start, start + length, exchange.getResponseBody());
             }
         } catch (IOException | IllegalArgumentException ignored) {
             // A seek or stop closes the previous HTTP request while the next request opens.
+        }
+    }
+
+    /** A sleeping phone often misses the first request, so ask again before giving up. */
+    private static LanLibrary.Audio open(LanLibrary.Peer peer, LanLibrary.Track track, long start, long count)
+            throws IOException {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return peer.open(track, start, count);
+            } catch (IOException e) {
+                if (attempt == ResumingCopy.ATTEMPTS) throw e;
+            }
         }
     }
 

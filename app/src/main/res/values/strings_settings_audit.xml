@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lan_battery_settings">Background connection settings</string>
+    <string name="lan_forget_computers">Forget computers</string>
+    <string name="lan_forget_computers_confirm">Swara will stop sharing. Previously paired computers will need a new pairing code.</string>
+    <string name="lan_address_invalid">Enter the local IPv4 address shown on the PC.</string>
+    <string name="lan_code_invalid">Enter all eight digits from the pairing code.</string>
+    <string name="lan_pair_retry">Couldn’t connect. Check that sharing is on and confirm the address and pairing code.</string>
+    <string name="settings_choose_palette">Choose a color palette</string>
+    <string name="settings_hide_palettes">Hide color palettes</string>
+    <string name="settings_voice_header">Voice</string>
+    <string name="settings_connections_header">Connections</string>
+    <string name="settings_voice_needs_both">Allow microphone access and notifications to use hands-free Hey Swara.</string>
+    <string name="settings_voice_needs_microphone">Allow microphone access to use hands-free Hey Swara.</string>
+    <string name="settings_voice_needs_notifications">Allow notifications so Swara can show when hands-free listening is active.</string>
+    <string name="voice_close">Close voice controls</string>
+</resources>

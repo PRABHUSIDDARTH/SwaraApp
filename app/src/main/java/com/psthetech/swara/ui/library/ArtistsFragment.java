@@ -10,7 +10,6 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.Navigation;
-import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.psthetech.swara.R;
@@ -22,7 +21,6 @@ public class ArtistsFragment extends Fragment implements ArtistAdapter.OnArtistC
 
     private LibraryViewModel libraryViewModel;
     private RecyclerView recyclerView;
-    private View layoutEmpty;
     private ArtistAdapter artistAdapter;
 
     @Nullable
@@ -38,10 +36,10 @@ public class ArtistsFragment extends Fragment implements ArtistAdapter.OnArtistC
         libraryViewModel = new ViewModelProvider(requireActivity()).get(LibraryViewModel.class);
 
         recyclerView = view.findViewById(R.id.recyclerView);
-        layoutEmpty = view.findViewById(R.id.layoutEmpty);
+        view.findViewById(R.id.headerBar).setVisibility(View.GONE);
 
         artistAdapter = new ArtistAdapter(this);
-        recyclerView.setLayoutManager(new GridLayoutManager(getContext(), getResources().getInteger(R.integer.span_cards)));
+        LibraryCardGrid.attach(recyclerView);
         recyclerView.setAdapter(artistAdapter);
 
         com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance()
@@ -53,16 +51,22 @@ public class ArtistsFragment extends Fragment implements ArtistAdapter.OnArtistC
                     if (artistAdapter != null) artistAdapter.notifyDataSetChanged();
                 });
 
-        libraryViewModel.getArtists().observe(getViewLifecycleOwner(), artists -> {
-            if (artists == null || artists.isEmpty()) {
-                if (layoutEmpty != null) layoutEmpty.setVisibility(View.VISIBLE);
-                recyclerView.setVisibility(View.GONE);
-            } else {
-                if (layoutEmpty != null) layoutEmpty.setVisibility(View.GONE);
-                recyclerView.setVisibility(View.VISIBLE);
-                artistAdapter.submitList(artists);
-            }
+        var items = libraryViewModel.getArtists();
+        var loading = libraryViewModel.getIsLoadingArtists();
+        var failed = libraryViewModel.getArtistLoadFailed();
+        Runnable render = () -> {
+            var current = items.getValue();
+            LibraryCardGrid.render(view, current == null || current.isEmpty(),
+                    Boolean.TRUE.equals(loading.getValue()), Boolean.TRUE.equals(failed.getValue()),
+                    R.string.library_no_artists, libraryViewModel::loadArtists);
+        };
+        items.observe(getViewLifecycleOwner(), values -> {
+            artistAdapter.submitList(values);
+            render.run();
         });
+        loading.observe(getViewLifecycleOwner(), ignored -> render.run());
+        failed.observe(getViewLifecycleOwner(), ignored -> render.run());
+
     }
 
     @Override

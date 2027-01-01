@@ -42,10 +42,13 @@ public class StoryView extends View implements Choreographer.FrameCallback {
     private boolean running;
     private int shownIndex = -1;
     private boolean held;
+    private boolean userPaused;
+    private boolean temporarilyPaused;
+    private boolean reducedMotion;
     private final Paint bar = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Runnable holdToPause = () -> {
         held = true;
-        state.pause();
+        updatePaused();
     };
 
     public StoryView(Context c) { super(c); }
@@ -55,11 +58,14 @@ public class StoryView extends View implements Choreographer.FrameCallback {
                      @NonNull Listener l) {
         renderer = new SlideRenderer(getContext());
         stats = s;
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         slides = plan;
         art = artwork;
         listener = l;
         state = new StoryState(plan.size());
+        reducedMotion = com.psthetech.swara.ui.glass.LiquidGlassRenderer.isReducedMotion(getContext());
         shownIndex = -1;
+        updatePaused();
         start();
     }
 
@@ -73,8 +79,42 @@ public class StoryView extends View implements Choreographer.FrameCallback {
         return slides.isEmpty() ? null : slides.get(state.index());
     }
 
-    public void pauseStory() { state.pause(); }
-    public void resumeStory() { if (!held) state.resume(); }
+    public int currentIndex() { return state.index(); }
+    public boolean isFinished() { return state.isFinished(); }
+
+    public CharSequence describeChapter(SlideType chapter) {
+        return renderer.describeChapter(chapter, stats);
+    }
+
+    public void showChapter(int index) {
+        state.jumpTo(index);
+        start();
+        invalidate();
+    }
+
+    public void setUserPaused(boolean paused) {
+        userPaused = paused;
+        updatePaused();
+    }
+
+    public void pauseStory() {
+        temporarilyPaused = true;
+        updatePaused();
+    }
+
+    public void resumeStory() {
+        temporarilyPaused = false;
+        updatePaused();
+    }
+
+    private void updatePaused() {
+        if (held || userPaused || temporarilyPaused) {
+            state.pause();
+        } else {
+            state.resume();
+            if (!state.isFinished()) start();
+        }
+    }
 
     public void start() {
         if (running) return;
@@ -103,6 +143,10 @@ public class StoryView extends View implements Choreographer.FrameCallback {
             return;
         }
         invalidate();
+        if (state.isPaused()) {
+            running = false;
+            return;
+        }
         Choreographer.getInstance().postFrameCallback(this);
     }
 
@@ -124,7 +168,7 @@ public class StoryView extends View implements Choreographer.FrameCallback {
         c.drawColor(0xFF000000);
         c.save();
         c.translate(left, top);
-        renderer.draw(c, (int) sw, (int) sh, t, stats, state.entranceProgress(),
+        renderer.draw(c, (int) sw, (int) sh, t, stats, reducedMotion ? 1f : state.entranceProgress(),
                 art.get(SlideRenderer.artSongFor(t, stats)));
         c.restore();
         drawBars(c, left, top, sw);
@@ -158,7 +202,7 @@ public class StoryView extends View implements Choreographer.FrameCallback {
                 removeCallbacks(holdToPause);
                 if (held) {
                     held = false;
-                    state.resume();
+                    updatePaused();
                 } else if (e.getX() < getWidth() / 3f) {
                     state.prev();
                 } else {
@@ -169,8 +213,8 @@ public class StoryView extends View implements Choreographer.FrameCallback {
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 removeCallbacks(holdToPause);
-                if (held) state.resume();
                 held = false;
+                updatePaused();
                 return true;
             default:
                 return true;

@@ -46,6 +46,9 @@ public class LibraryViewModel extends AndroidViewModel {
     private final android.content.SharedPreferences libraryPrefs;
     private final MutableLiveData<SortOrder> activeSortOrder;
 
+    private static final java.util.Comparator<Song> NEWEST_FIRST =
+            (first, second) -> Long.compare(second.getDateAdded(), first.getDateAdded());
+
     // Derived sorted view of allSongs, updated whenever allSongs or activeSortOrder changes
     private final LiveData<List<Song>> sortedSongs;
 
@@ -56,8 +59,11 @@ public class LibraryViewModel extends AndroidViewModel {
     private final MutableLiveData<Boolean> isLoadingSongs   = new MutableLiveData<>(false);
     private final MutableLiveData<Boolean> isLoadingAlbums  = new MutableLiveData<>(false);
     private final MutableLiveData<Boolean> isLoadingArtists = new MutableLiveData<>(false);
+    private final MutableLiveData<Boolean> albumLoadFailed = new MutableLiveData<>(false);
+    private final MutableLiveData<Boolean> artistLoadFailed = new MutableLiveData<>(false);
 
     private final MutableLiveData<String> loadError = new MutableLiveData<>(null);
+    private final MutableLiveData<Boolean> songLoadFailed = new MutableLiveData<>(false);
 
     // Recently played from Room (reactive) — raw PlayHistory rows
     private final LiveData<List<PlayHistory>> recentlyPlayed;
@@ -119,7 +125,7 @@ public class LibraryViewModel extends AndroidViewModel {
                 sorted.sort((a, b) -> a.getArtist().compareToIgnoreCase(b.getArtist()));
                 break;
             case DATE_ADDED:
-                sorted.sort((a, b) -> Long.compare(b.getDateAdded(), a.getDateAdded()));
+                sorted.sort(NEWEST_FIRST);
                 break;
             case DURATION_ASC:
                 sorted.sort((a, b) -> Long.compare(a.getDuration(), b.getDuration()));
@@ -206,6 +212,7 @@ public class LibraryViewModel extends AndroidViewModel {
             return;
         }
         isLoadingSongs.setValue(true);
+        songLoadFailed.setValue(false);
         musicRepository.loadAllSongs(new MusicRepository.Callback<List<Song>>() {
             @Override
             public void onResult(List<Song> result) {
@@ -216,6 +223,7 @@ public class LibraryViewModel extends AndroidViewModel {
             @Override
             public void onError(String message) {
                 loadError.setValue(message);
+                songLoadFailed.setValue(true);
                 isLoadingSongs.setValue(false);
                 if (reloadSongsPending) { reloadSongsPending = false; loadSongs(); }
             }
@@ -229,6 +237,7 @@ public class LibraryViewModel extends AndroidViewModel {
             return;
         }
         isLoadingAlbums.setValue(true);
+        albumLoadFailed.setValue(false);
         musicRepository.loadAlbums(new MusicRepository.Callback<List<Album>>() {
             @Override
             public void onResult(List<Album> result) {
@@ -239,6 +248,7 @@ public class LibraryViewModel extends AndroidViewModel {
             @Override
             public void onError(String message) {
                 loadError.setValue(message);
+                albumLoadFailed.setValue(true);
                 isLoadingAlbums.setValue(false);
                 if (reloadAlbumsPending) { reloadAlbumsPending = false; loadAlbums(); }
             }
@@ -252,6 +262,7 @@ public class LibraryViewModel extends AndroidViewModel {
             return;
         }
         isLoadingArtists.setValue(true);
+        artistLoadFailed.setValue(false);
         musicRepository.loadArtists(new MusicRepository.Callback<List<Artist>>() {
             @Override
             public void onResult(List<Artist> result) {
@@ -262,6 +273,7 @@ public class LibraryViewModel extends AndroidViewModel {
             @Override
             public void onError(String message) {
                 loadError.setValue(message);
+                artistLoadFailed.setValue(true);
                 isLoadingArtists.setValue(false);
                 if (reloadArtistsPending) { reloadArtistsPending = false; loadArtists(); }
             }
@@ -300,6 +312,19 @@ public class LibraryViewModel extends AndroidViewModel {
         return sortedSongs;
     }
 
+    /** Home chronology follows date added regardless of the Songs tab’s current sort. */
+    public LiveData<List<Song>> getRecentlyAddedSongs() {
+        if (allSongs.getValue() == null || allSongs.getValue().isEmpty()) loadSongs();
+        return Transformations.map(allSongs, LibraryViewModel::selectRecentlyAdded);
+    }
+
+    static List<Song> selectRecentlyAdded(List<Song> songs) {
+        if (songs == null || songs.isEmpty()) return Collections.emptyList();
+        List<Song> newest = new ArrayList<>(songs);
+        newest.sort(NEWEST_FIRST);
+        return newest.subList(0, Math.min(newest.size(), 10));
+    }
+
     public LiveData<List<Album>> getAlbums() {
         if (allAlbums.getValue() == null || allAlbums.getValue().isEmpty()) {
             loadAlbums();
@@ -312,6 +337,10 @@ public class LibraryViewModel extends AndroidViewModel {
             loadArtists();
         }
         return allArtists;
+    }
+
+    public LiveData<Boolean> getSongLoadFailed() {
+        return songLoadFailed;
     }
 
     public LiveData<Boolean> getIsLoading() {
@@ -375,6 +404,8 @@ public class LibraryViewModel extends AndroidViewModel {
     public LiveData<Boolean> getIsLoadingSongs() { return isLoadingSongs; }
     public LiveData<Boolean> getIsLoadingAlbums() { return isLoadingAlbums; }
     public LiveData<Boolean> getIsLoadingArtists() { return isLoadingArtists; }
+    public LiveData<Boolean> getAlbumLoadFailed() { return albumLoadFailed; }
+    public LiveData<Boolean> getArtistLoadFailed() { return artistLoadFailed; }
     public LiveData<String> getLoadError() { return loadError; }
     public LiveData<List<PlayHistory>> getRecentlyPlayed() { return recentlyPlayed; }
 

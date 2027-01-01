@@ -1,18 +1,16 @@
 package com.psthetech.swara.ui.adapter;
 
-import android.annotation.SuppressLint;
 import android.graphics.drawable.GradientDrawable;
 import android.view.LayoutInflater;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
-import androidx.recyclerview.widget.DiffUtil;
+import androidx.appcompat.widget.PopupMenu;
+import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.ItemTouchHelper;
-import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.psthetech.swara.R;
@@ -52,46 +50,30 @@ public class QueueAdapter extends RecyclerView.Adapter<QueueAdapter.QueueViewHol
         void onItemMove(int fromPosition, int toPosition);
     }
 
-    // ===== DiffUtil =====
-
-    private static final DiffUtil.ItemCallback<Song> DIFF_CALLBACK =
-            new DiffUtil.ItemCallback<Song>() {
-                @Override
-                public boolean areItemsTheSame(@NonNull Song o, @NonNull Song n) {
-                    // In a queue the same song can appear multiple times; use position identity
-                    // so DiffUtil treats each slot as distinct → no animation glitch on reorder.
-                    return o.getId() == n.getId();
-                }
-
-                @Override
-                public boolean areContentsTheSame(@NonNull Song o, @NonNull Song n) {
-                    return o.getTitle().equals(n.getTitle())
-                            && o.getArtist().equals(n.getArtist());
-                }
-            };
+    public interface OnItemRemoveListener {
+        void onItemRemove(int position);
+    }
 
     // ===== State =====
 
     private final OnQueueItemClickListener clickListener;
     private final OnStartDragListener dragListener;
     private final OnItemMoveListener moveListener;
-    private long currentPlayingSongId = -1;
+    private final OnItemRemoveListener removeListener;
+    private int currentPlayingPosition = RecyclerView.NO_POSITION;
 
     /** Mutable working copy used for in-place drag swaps. */
     private List<Song> items = new ArrayList<>();
 
     public QueueAdapter(OnQueueItemClickListener clickListener,
                         OnStartDragListener dragListener,
-                        OnItemMoveListener moveListener) {
+                        OnItemMoveListener moveListener,
+                        OnItemRemoveListener removeListener) {
         this.clickListener = clickListener;
         this.dragListener  = dragListener;
         this.moveListener  = moveListener;
+        this.removeListener = removeListener;
         setHasStableIds(false); // positions change on drag; stable IDs would confuse RecyclerView
-    }
-
-    // Legacy single-listener constructor for backward compat
-    public QueueAdapter(OnQueueItemClickListener listener) {
-        this(listener, null, null);
     }
 
     // ===== Data =====
@@ -104,15 +86,22 @@ public class QueueAdapter extends RecyclerView.Adapter<QueueAdapter.QueueViewHol
     /** Called by ItemTouchHelper during drag; swaps items in-place for live feedback. */
     public boolean onItemMove(int from, int to) {
         if (from < 0 || to < 0 || from >= items.size() || to >= items.size()) return false;
-        Collections.swap(items, from, to);
+        if (from == to) return false;
+        items.add(to, items.remove(from));
+        if (currentPlayingPosition == from) currentPlayingPosition = to;
+        else if (from < currentPlayingPosition && currentPlayingPosition <= to) currentPlayingPosition--;
+        else if (to <= currentPlayingPosition && currentPlayingPosition < from) currentPlayingPosition++;
         notifyItemMoved(from, to);
         if (moveListener != null) moveListener.onItemMove(from, to);
         return true;
     }
 
-    public void setCurrentPlayingSongId(long songId) {
-        this.currentPlayingSongId = songId;
-        notifyDataSetChanged();
+    public void setCurrentPlayingPosition(int position) {
+        int previous = currentPlayingPosition;
+        if (position == previous) return;
+        currentPlayingPosition = position;
+        if (previous >= 0 && previous < items.size()) notifyItemChanged(previous);
+        if (position >= 0 && position < items.size()) notifyItemChanged(position);
     }
 
     public List<Song> getCurrentList() {
@@ -137,8 +126,34 @@ public class QueueAdapter extends RecyclerView.Adapter<QueueAdapter.QueueViewHol
     @Override
     public void onBindViewHolder(@NonNull QueueViewHolder holder, int position) {
         Song song = items.get(position);
-        boolean isPlaying = song.getId() == currentPlayingSongId;
-        holder.bind(song, position, isPlaying, clickListener, dragListener);
+        boolean isPlaying = position == currentPlayingPosition;
+        holder.bind(song, isPlaying, clickListener);
+        holder.ivDragHandle.setOnClickListener(anchor -> showItemActions(holder, anchor));
+        holder.ivDragHandle.setOnLongClickListener(anchor -> {
+            dragListener.onStartDrag(holder);
+            return true;
+        });
+    }
+
+    private void showItemActions(QueueViewHolder holder, View anchor) {
+        int position = holder.getBindingAdapterPosition();
+        if (position == RecyclerView.NO_POSITION) return;
+        PopupMenu menu = new PopupMenu(anchor.getContext(), anchor);
+        menu.getMenu().add(0, R.string.queue_move_up, 0, R.string.queue_move_up).setEnabled(position > 0);
+        menu.getMenu().add(0, R.string.queue_move_down, 1, R.string.queue_move_down)
+                .setEnabled(position + 1 < items.size());
+        menu.getMenu().add(0, R.string.queue_remove_item, 2,
+                position == currentPlayingPosition ? R.string.queue_remove_current : R.string.queue_remove_item);
+        menu.setOnMenuItemClickListener(item -> {
+            int current = holder.getBindingAdapterPosition();
+            if (current == RecyclerView.NO_POSITION) return false;
+            int action = item.getItemId();
+            if (action == R.string.queue_move_up) return onItemMove(current, current - 1);
+            if (action == R.string.queue_move_down) return onItemMove(current, current + 1);
+            removeListener.onItemRemove(current);
+            return true;
+        });
+        menu.show();
     }
 
     @Override
@@ -187,14 +202,15 @@ public class QueueAdapter extends RecyclerView.Adapter<QueueAdapter.QueueViewHol
             ivDragHandle          = itemView.findViewById(R.id.ivDragHandle);
         }
 
-        @SuppressLint("ClickableViewAccessibility")
-        void bind(Song song, int position, boolean isPlaying,
-                  OnQueueItemClickListener clickListener,
-                  OnStartDragListener dragListener) {
+        void bind(Song song, boolean isPlaying, OnQueueItemClickListener clickListener) {
 
             queueSongTitle.setText(song.getTitle());
             queueSongArtist.setText(song.getArtist());
             queueSongTitle.setTypeface(null, isPlaying ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            ViewCompat.setStateDescription(itemView, isPlaying
+                    ? itemView.getResources().getString(R.string.queue_current_track) : null);
+            ivDragHandle.setContentDescription(itemView.getResources().getString(
+                    R.string.queue_item_options, song.getTitle()));
 
             DesignTokens tokens = MorphismThemeManager.getInstance().getCurrentTokens();
             if (tokens != null) {
@@ -218,19 +234,9 @@ public class QueueAdapter extends RecyclerView.Adapter<QueueAdapter.QueueViewHol
             ArtworkHelper.loadSongArt(itemView.getContext(), song, queueSongArt);
 
             itemView.setOnClickListener(v -> {
-                if (clickListener != null) {
-                    clickListener.onItemClick(getAdapterPosition(), song);
-                }
+                int position = getBindingAdapterPosition();
+                if (position != RecyclerView.NO_POSITION) clickListener.onItemClick(position, song);
             });
-
-            if (ivDragHandle != null && dragListener != null) {
-                ivDragHandle.setOnTouchListener((v, event) -> {
-                    if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                        dragListener.onStartDrag(this);
-                    }
-                    return false;
-                });
-            }
         }
     }
 

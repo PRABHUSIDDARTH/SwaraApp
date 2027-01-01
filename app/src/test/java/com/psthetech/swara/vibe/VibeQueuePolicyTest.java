@@ -79,6 +79,21 @@ public class VibeQueuePolicyTest {
     }
 
     @Test
+    public void autoplayFollowsTheLibraryOrder() {
+        List<Long> library = Arrays.asList(1L, 2L, 3L, 4L, 5L);
+        Set<Long> queued = new HashSet<>(Arrays.asList(2L, 4L));
+        assertEquals(Arrays.asList(3L, 5L), VibeQueuePolicy.nextInLibrary(library, 2L, queued, 2));
+        assertEquals("round to the start", Arrays.asList(5L, 1L), VibeQueuePolicy.nextInLibrary(library, 4L, queued, 2));
+        assertEquals("not in the library", Arrays.asList(1L, 3L), VibeQueuePolicy.nextInLibrary(library, 9L, queued, 2));
+        assertEquals("all played", Arrays.asList(4L, 5L),
+                VibeQueuePolicy.nextInLibrary(library, 3L, new HashSet<>(library), 2));
+        assertEquals(Collections.emptyList(),
+                VibeQueuePolicy.nextInLibrary(Arrays.asList(1L), 1L, new HashSet<>(Arrays.asList(1L)), 2));
+        assertEquals(Collections.emptyList(),
+                VibeQueuePolicy.nextInLibrary(Collections.emptyList(), 1L, new HashSet<>(), 2));
+    }
+
+    @Test
     public void exclusionLevels_autoplayHasNoSessionSkips() {
         List<VibeQueuePolicy.Relaxation> levels = VibeQueuePolicy.relaxations(
                 1L, Arrays.asList(1L, 2L), new HashSet<>(Collections.singletonList(9L)), false);

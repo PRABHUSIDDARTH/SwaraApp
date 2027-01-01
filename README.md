@@ -30,7 +30,10 @@ Swara plays the music already on your device without an account or an internet c
 - **Korokae karaoke mode.** A small streaming neural network strips vocals in real time inside the audio pipeline. It renders no files and adds about 23 ms of latency.
 - **Karaoke matching.** Swara detects when a library already contains a karaoke or instrumental version of a track.
 - **Playlists.** Create, edit, and reorder playlists. Artwork comes from a custom photo or an automatic 2x2 collage of the playlist's songs.
+- **Playlist portability.** On Android, match songs from a public or unlisted YouTube Music playlist to your local library using a YouTube Data API key. On desktop, import M3U, M3U8, CSV, or Spotify account-data exports with a match preview. Both can export playlists as CSV.
+- **Downloads (Android 10+ preview).** In Library → Songs, tap the download icon to open Downloads. Use **New download** for a YouTube or YouTube Music video link for audio you own or have permission to download. Downloads shows the current transfer, retry options, and completed MP3s in `Music/Swara` with Play and Edit song info actions. The preview bundles the [yt-dlp Android wrapper and FFmpeg](https://github.com/yausername/youtubedl-android). Review the bundled components' distribution terms before releasing the preview APK publicly.
 - **Queue and playback.** Drag to reorder, swipe to remove, play next, shuffle, repeat, and a sleep timer with presets or an end-of-song option. The queue and position are restored after the app is closed.
+- **Lyrics and audio details.** Android Now Playing supports synced LRC and embedded lyrics, editable LRCLIB search, and lyrics pasted or imported for offline use. It also offers playback speed, silence skipping, and audio format diagnostics. The standard Now Playing screen can use a muted local video as motion artwork.
 - **Favorites and history.** Favorites plus a recently played list.
 - **Search.** Results update as you type and cover songs, albums, artists, and playlists.
 - **Background playback.** Lock-screen, notification, and headset controls (Media3 `MediaSessionService`).
@@ -164,7 +167,7 @@ SwaraApp/
 | `POST_NOTIFICATIONS` | Show the media notification, and one notice when a new Wrapped recap is ready, on Android 13 and later |
 | `WAKE_LOCK` | Keep playback going while the screen is off |
 
-Local file playback requires no network. Android uses the `INTERNET` socket permission for opt-in local Wi-Fi or hotspot sharing. See [Offline privacy](docs/offline-privacy.md) and the [release notes](docs/release-notes.md).
+Local file playback requires no network. Android uses the `INTERNET` permission for local device sharing and when the user requests an online integration. See [Offline privacy](docs/offline-privacy.md) and the [release notes](docs/release-notes.md).
 
 ## Contributing
 

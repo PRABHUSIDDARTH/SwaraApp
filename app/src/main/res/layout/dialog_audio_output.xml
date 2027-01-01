@@ -1,203 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/containerAudioOutputSheet"
+<androidx.core.widget.NestedScrollView
+    xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:paddingBottom="28dp">
-
-    <!-- Drag Handle Pill -->
-    <View
-        android:id="@+id/dragPill"
-        android:layout_width="36dp"
-        android:layout_height="4dp"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginTop="14dp"
-        android:layout_marginBottom="14dp"
-        android:background="@drawable/bg_rounded_gold_alpha" />
-
-    <!-- Header Row -->
-    <RelativeLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="20dp"
-        android:layout_marginBottom="16dp">
-
-        <TextView
-            android:id="@+id/tvSheetTitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Audio Output"
-            android:textSize="20sp"
-            android:fontFamily="sans-serif-medium"
-            android:textStyle="bold"
-            android:layout_alignParentStart="true"
-            android:layout_centerVertical="true"
-            android:textColor="@color/swara_text_primary" />
-
-        <ImageView
-            android:id="@+id/btnCloseOutputSheet"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_alignParentEnd="true"
-            android:layout_centerVertical="true"
-            android:background="@drawable/ripple_circle"
-            android:contentDescription="@string/close"
-            android:padding="8dp"
-            android:src="@drawable/ic_close"
-            app:tint="@color/swara_text_secondary" />
-
-    </RelativeLayout>
-
-    <!-- Active Output Hero Card -->
+    android:layout_height="wrap_content">
     <LinearLayout
-        android:id="@+id/cardActiveOutput"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layout_marginHorizontal="20dp"
-        android:layout_marginBottom="16dp"
-        android:padding="16dp">
-
-        <ImageView
-            android:id="@+id/ivActiveDeviceIcon"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:padding="6dp"
-            android:src="@drawable/ic_speaker"
-            app:tint="@color/swara_gold"
-            android:contentDescription="@null" />
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical"
-            android:layout_marginStart="14dp">
-
-            <TextView
-                android:id="@+id/tvActiveDeviceName"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Phone Speaker"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                android:fontFamily="sans-serif-medium"
-                android:textColor="@color/swara_text_primary" />
-
-            <TextView
-                android:id="@+id/tvActiveStatus"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Active output • Playing audio"
-                android:textSize="12sp"
-                android:textColor="@color/swara_gold"
-                android:layout_marginTop="2dp" />
-
-        </LinearLayout>
-
-        <View
-            android:id="@+id/viewActiveDot"
-            android:layout_width="10dp"
-            android:layout_height="10dp"
-            android:background="@drawable/bg_active_dot" />
-
-    </LinearLayout>
-
-    <!-- Subtitle Header -->
-    <TextView
-        android:id="@+id/tvAvailableHeader"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="@string/available_outputs"
-        android:textSize="13sp"
-        android:fontFamily="sans-serif-medium"
-        android:textColor="@color/swara_text_dim"
-        android:layout_marginStart="24dp"
-        android:layout_marginBottom="8dp" />
-
-    <!-- Available Devices RecyclerView -->
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/rvAudioOutputs"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:overScrollMode="never" />
-
-    <!-- Multi-output / Samsung Dual Audio capability banner -->
-    <LinearLayout
-        android:id="@+id/layoutMultiOutputBanner"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp"
-        android:layout_marginHorizontal="20dp"
-        android:layout_marginTop="16dp"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical">
-
-            <ImageView
-                android:id="@+id/ivMultiOutputIcon"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:src="@drawable/ic_bluetooth"
-                app:tint="@color/swara_gold"
-                android:contentDescription="@null" />
-
-            <TextView
-                android:id="@+id/tvMultiOutputHeader"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginStart="10dp"
-                android:text="Multiple Bluetooth outputs detected"
-                android:textSize="13sp"
-                android:textStyle="bold"
-                android:fontFamily="sans-serif-medium"
-                android:textColor="@color/swara_text_primary" />
-
+        android:padding="20dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center_vertical" android:orientation="horizontal">
+            <TextView android:id="@+id/tvSheetTitle" android:layout_width="0dp"
+                android:layout_height="wrap_content" android:layout_weight="1"
+                android:accessibilityHeading="true" android:text="@string/audio_output"
+                android:textAppearance="?attr/textAppearanceHeadlineSmall" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/btnCloseOutputSheet"
+                style="?attr/materialButtonOutlinedStyle" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:minHeight="@dimen/btn_min_touch_target"
+                android:text="@string/close" />
         </LinearLayout>
-
-        <TextView
-            android:id="@+id/tvMultiOutputText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Samsung Dual Audio can play to two Bluetooth devices simultaneously.\n\nUse Samsung Media Output to select multiple devices."
-            android:textSize="12sp"
-            android:lineSpacingExtra="2dp"
-            android:textColor="@color/swara_text_secondary" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnOpenMediaOutput"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="Open Media Output"
-            android:textSize="13sp"
-            android:textStyle="bold"
-            app:cornerRadius="12dp"
-            app:icon="@drawable/ic_bluetooth"
-            app:iconGravity="textStart"
-            app:iconPadding="8dp"
-            style="@style/Widget.MaterialComponents.Button" />
-
+        <TextView android:id="@+id/audio_output_instructions" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="8dp"
+            android:text="@string/audio_output_instructions" android:textAppearance="?attr/textAppearanceBodyMedium" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnOpenMediaOutput"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:minHeight="@dimen/btn_min_touch_target"
+            android:text="@string/audio_output_open_picker" />
+        <TextView android:id="@+id/audio_output_status" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="8dp" android:visibility="gone"
+            android:accessibilityLiveRegion="polite" android:textAppearance="?attr/textAppearanceBodyMedium" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnPairedPcOutput"
+            style="?attr/materialButtonOutlinedStyle" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:visibility="gone"
+            android:minHeight="@dimen/btn_min_touch_target" android:text="@string/lan_play_on_pc" />
+        <TextView android:id="@+id/tvAvailableHeader" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="12dp" android:accessibilityHeading="true"
+            android:text="@string/audio_output_connected" android:textAppearance="?attr/textAppearanceTitleMedium" />
+        <TextView android:id="@+id/audio_output_empty" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="8dp" android:visibility="gone"
+            android:text="@string/audio_output_no_devices" android:textAppearance="?attr/textAppearanceBodyMedium" />
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/rvAudioOutputs"
+            android:layout_width="match_parent" android:layout_height="wrap_content" />
     </LinearLayout>
-
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btnPairedPcOutput"
-        style="@style/Widget.Material3.Button.OutlinedButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="@dimen/dp_16"
-        android:layout_marginTop="@dimen/dp_8"
-        android:text="@string/lan_play_on_pc"
-        android:visibility="gone" />
-
-</LinearLayout>
+</androidx.core.widget.NestedScrollView>

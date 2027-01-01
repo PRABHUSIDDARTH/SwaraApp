@@ -54,6 +54,7 @@ public final class RecommendationService {
         public final List<Long> backgroundAnalysisIds = new ArrayList<>();
         /** Taste profile the candidates were scored with. */
         public TasteProfile taste;
+        List<ListenEvent> events = Collections.emptyList();
         /** Candidates, in library order. */
         public List<Candidate> candidates() {
             return candidates;
@@ -119,6 +120,12 @@ public final class RecommendationService {
     /** As {@link #loadPool(Set)}; {@code allowOnDemand=false} never analyzes synchronously. */
     @NonNull
     public Pool loadPool(@Nullable Set<Long> excluded, boolean allowOnDemand) {
+        return loadPool(excluded, allowOnDemand, Long.MAX_VALUE);
+    }
+
+    /** As above, knowing only what was played {@code before} that time, or everything if that is nothing. */
+    @NonNull
+    Pool loadPool(@Nullable Set<Long> excluded, boolean allowOnDemand, long before) {
         long now = System.currentTimeMillis();
         List<Song> library = MusicRepository.getCachedLibrarySongs();
         if (library.isEmpty()) {
@@ -130,7 +137,9 @@ public final class RecommendationService {
             }
         }
         AppDatabase db = AppDatabase.getInstance(context);
-        List<ListenEvent> events = db.listenEventDao().all();
+        List<ListenEvent> all = db.listenEventDao().all(), earlier = new ArrayList<>();
+        for (ListenEvent e : all) if (e.timestamp < before) earlier.add(e);
+        List<ListenEvent> events = earlier.isEmpty() ? all : earlier;
         Set<Long> favorites = new HashSet<>();
         for (FavoriteSong f : db.favoriteDao().getAllFavorites()) favorites.add(f.id);
 
@@ -149,6 +158,7 @@ public final class RecommendationService {
         }
         TasteProfile taste = new TasteProfile(events, favorites, artistBySong, albumBySong);
         pool.taste = taste;
+        pool.events = events;
 
         Map<Long, SongMood> moods = moodsById(db);
         Map<Long, MoodLabel> overrides = overridesById(db);

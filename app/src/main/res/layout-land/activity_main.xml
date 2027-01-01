@@ -31,7 +31,7 @@
             android:layout_height="match_parent"
             app:menu="@menu/menu_bottom_nav"
             app:menuGravity="center"
-            app:labelVisibilityMode="unlabeled"
+            app:labelVisibilityMode="selected"
             app:itemMinHeight="48dp"
             android:elevation="@dimen/elevation_2" />
 
@@ -42,6 +42,8 @@
         android:layout_height="match_parent"
         android:layout_weight="1"
         android:orientation="vertical">
+
+        <include layout="@layout/view_music_access" />
 
         <androidx.fragment.app.FragmentContainerView
             android:id="@+id/nav_host_fragment"

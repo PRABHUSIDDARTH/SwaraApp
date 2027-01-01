@@ -70,6 +70,11 @@ public final class PhoneSharingService extends Service {
     static boolean isSharing() { return serving != null; }
     private boolean starting;
     private boolean stopped;
+    /** Longer than the computer's slowest status interval. */
+    private static final long LINGER_MS = 20_000;
+    private static final long LONGEST_REQUEST_MS = 10 * 60_000;
+    private android.os.PowerManager.WakeLock cpuAwake;
+    private int requestsRunning;
 
     static LiveData<State> state() { return STATE; }
 
@@ -128,6 +133,26 @@ public final class PhoneSharingService extends Service {
         return START_NOT_STICKY;
     }
 
+    /**
+     * Holds the CPU awake while a paired computer is using this phone, and for a moment after, so the
+     * phone can sleep once the computer stops asking. Every acquire has a timeout.
+     */
+    private synchronized Runnable stayReachable() {
+        if (cpuAwake == null) {
+            cpuAwake = getSystemService(android.os.PowerManager.class)
+                    .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "swara:sharing");
+            cpuAwake.setReferenceCounted(false);
+        }
+        requestsRunning++;
+        cpuAwake.acquire(LONGEST_REQUEST_MS);
+        return () -> {
+            synchronized (PhoneSharingService.this) {
+                // Acquiring again replaces the long timeout with the short one.
+                if (--requestsRunning == 0 && !stopped) cpuAwake.acquire(LINGER_MS);
+            }
+        };
+    }
+
     private LanLibrary.Server createServer(String address) throws Exception {
         Context app = getApplicationContext();
         List<LanLibrary.Track> catalog = new ArrayList<>();
@@ -142,6 +167,7 @@ public final class PhoneSharingService extends Service {
         sharedSongs = songs;
         return AndroidSharingIdentity.serve(app, address, new LanLibrary.Source() {
             @Override public List<LanLibrary.Track> tracks() { return catalog; }
+            @Override public Runnable busy() { return stayReachable(); }
             @Override public String player(int action, long value) throws IOException {
                 return remotePlayer(action, value);
             }
@@ -348,6 +374,9 @@ public final class PhoneSharingService extends Service {
         stopped = true;
         if (serving == server) serving = null;
         if (server != null) server.close();
+        synchronized (this) {
+            if (cpuAwake != null && cpuAwake.isHeld()) cpuAwake.release();
+        }
         if (player != null) androidx.media3.session.MediaController.releaseFuture(player);
         State state = STATE.getValue();
         if (state != null && state.phase != Phase.FAILED) {

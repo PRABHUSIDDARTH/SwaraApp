@@ -283,10 +283,14 @@ public final class SwaraWidgetUpdater {
     public static RemoteViews buildResponsiveViews(Context context, Song song, State state, Bitmap art) {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             java.util.Map<android.util.SizeF, RemoteViews> mapping = new android.util.ArrayMap<>();
-            mapping.put(new android.util.SizeF(180f, 50f),
-                    buildSingleView(context, song, state, R.layout.widget_swara_player_strip, art));
+            mapping.put(new android.util.SizeF(110f, 50f),
+                    buildCompactViews(context, song, state, R.layout.widget_swara_player_strip, art, 110));
+            mapping.put(new android.util.SizeF(220f, 50f),
+                    buildCompactViews(context, song, state, R.layout.widget_swara_player_strip, art, 220));
             mapping.put(new android.util.SizeF(110f, 150f),
-                    buildSingleView(context, song, state, R.layout.widget_swara_player_vertical, art));
+                    buildCompactViews(context, song, state, R.layout.widget_swara_player_vertical, art, 110));
+            mapping.put(new android.util.SizeF(176f, 150f),
+                    buildCompactViews(context, song, state, R.layout.widget_swara_player_vertical, art, 176));
             mapping.put(new android.util.SizeF(240f, 150f),
                     buildSingleView(context, song, state, R.layout.widget_swara_player, art));
             return new RemoteViews(mapping);
@@ -306,7 +310,21 @@ public final class SwaraWidgetUpdater {
                                                Song song, State state, Bitmap art) {
         int w = options != null ? options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) : 0;
         int h = options != null ? options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) : 0;
-        return buildSingleView(context, song, state, layoutForSize(w, h), art);
+        return buildCompactViews(context, song, state, layoutForSize(w, h), art, w);
+    }
+
+    private static RemoteViews buildCompactViews(Context context, Song song, State state, int layout, Bitmap art,
+                                                 int widthDp) {
+        RemoteViews views = buildSingleView(context, song, state, layout, art);
+        if (layout == R.layout.widget_swara_player_strip) {
+            views.setViewVisibility(R.id.widget_album_art, widthDp < 220 ? android.view.View.GONE : android.view.View.VISIBLE);
+            views.setViewVisibility(R.id.widget_btn_next, widthDp < 220 ? android.view.View.GONE : android.view.View.VISIBLE);
+        } else if (layout == R.layout.widget_swara_player_vertical) {
+            int arrows = widthDp < 176 ? android.view.View.GONE : android.view.View.VISIBLE;
+            views.setViewVisibility(R.id.widget_btn_prev, arrows);
+            views.setViewVisibility(R.id.widget_btn_next, arrows);
+        }
+        return views;
     }
 
     /** Views for the provider's onUpdate (uses cached artwork only). */
@@ -434,6 +452,8 @@ public final class SwaraWidgetUpdater {
         // ── Transport ─────────────────────────────────────────────────────────
         views.setImageViewResource(R.id.widget_btn_play_pause,
                 state.isPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
+        views.setContentDescription(R.id.widget_btn_play_pause,
+                context.getString(state.isPlaying ? R.string.pause : R.string.play));
         views.setInt(R.id.widget_play_bg, "setColorFilter", pal.accent);
         views.setInt(R.id.widget_btn_play_pause, "setColorFilter", pal.onAccent);
         views.setOnClickPendingIntent(R.id.widget_btn_play_pause, makeBroadcastPI(context, ACTION_PLAY_PAUSE, 1));

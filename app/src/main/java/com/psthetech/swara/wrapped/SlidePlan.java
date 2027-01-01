@@ -23,6 +23,8 @@ public final class SlidePlan {
         for (SlideType t : SlideType.values()) {
             boolean show;
             switch (t) {
+                case OPENING_TRACK: show = s.songs.containsKey(s.openingSongId); break;
+                case YEAR_TIMELINE: show = s.monthMs.size() > 1; break;
                 case TOP_SONGS: show = s.topSongIds.size() >= MIN_TOP_ENTRIES; break;
                 case TOP_ARTISTS: show = s.topArtistKeys.size() >= MIN_TOP_ENTRIES; break;
                 case TOP_ALBUM: show = s.topAlbumId != -1; break;

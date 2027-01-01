@@ -43,8 +43,8 @@
         android:gravity="center_vertical"
         android:paddingStart="10dp"
         android:paddingEnd="8dp"
-        android:paddingTop="9dp"
-        android:paddingBottom="9dp">
+        android:paddingTop="1dp"
+        android:paddingBottom="1dp">
 
         <ImageView
             android:id="@+id/widget_album_art"
@@ -101,8 +101,8 @@
         </LinearLayout>
 
         <FrameLayout
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_marginStart="4dp"
                 android:layout_marginEnd="4dp">
 
@@ -127,8 +127,8 @@
 
         <ImageButton
                 android:id="@+id/widget_btn_next"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@android:color/transparent"
                 android:padding="9dp"
                 android:scaleType="fitCenter"

@@ -18,6 +18,17 @@ public final class VoiceReplies {
     public static String playingAlbum(String name, int n) {
         return String.format(Locale.ROOT, "Playing the album %s, %d songs.", name, n);
     }
+    public static String playingPlaylist(String name, int n) {
+        return String.format(Locale.ROOT, "Playing %s, %d %s.", name, n, n == 1 ? "song" : "songs");
+    }
+    public static String emptyPlaylist(String name) {
+        return String.format(Locale.ROOT, "%s has no songs yet.", name);
+    }
+    public static String noPlaylist(String query) {
+        return "I couldn't find a playlist called " + titleCase(query) + ".";
+    }
+    public static String whichPlaylist() { return "Which playlist?"; }
+    public static String noPlaylists() { return "You don't have any playlists yet."; }
     public static String didYouMean(String display) { return String.format(Locale.ROOT, "Did you mean %s?", display); }
     public static String whichOne() { return "Which one?"; }
     public static String notFound(String query) {

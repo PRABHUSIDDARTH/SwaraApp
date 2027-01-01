@@ -19,16 +19,7 @@ import java.util.List;
 
 public class AudioOutputAdapter extends RecyclerView.Adapter<AudioOutputAdapter.ViewHolder> {
 
-    public interface OnDeviceSelectedListener {
-        void onDeviceSelected(@NonNull AudioOutputDevice device);
-    }
-
     private final List<AudioOutputDevice> devices = new ArrayList<>();
-    private final OnDeviceSelectedListener listener;
-
-    public AudioOutputAdapter(@NonNull OnDeviceSelectedListener listener) {
-        this.listener = listener;
-    }
 
     public void setDevices(@NonNull List<AudioOutputDevice> newDevices) {
         this.devices.clear();
@@ -47,7 +38,7 @@ public class AudioOutputAdapter extends RecyclerView.Adapter<AudioOutputAdapter.
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         AudioOutputDevice device = devices.get(position);
-        holder.bind(device, listener);
+        holder.bind(device);
     }
 
     @Override
@@ -56,22 +47,18 @@ public class AudioOutputAdapter extends RecyclerView.Adapter<AudioOutputAdapter.
     }
 
     static class ViewHolder extends RecyclerView.ViewHolder {
-        private final View container;
         private final ImageView ivDeviceIcon;
         private final TextView tvDeviceName;
         private final TextView tvDeviceType;
-        private final ImageView ivSelectedCheck;
 
         ViewHolder(@NonNull View itemView) {
             super(itemView);
-            container = itemView.findViewById(R.id.containerDeviceItem);
             ivDeviceIcon = itemView.findViewById(R.id.ivDeviceIcon);
             tvDeviceName = itemView.findViewById(R.id.tvDeviceName);
             tvDeviceType = itemView.findViewById(R.id.tvDeviceType);
-            ivSelectedCheck = itemView.findViewById(R.id.ivSelectedCheck);
         }
 
-        void bind(@NonNull AudioOutputDevice device, @NonNull OnDeviceSelectedListener listener) {
+        void bind(@NonNull AudioOutputDevice device) {
             tvDeviceName.setText(device.getName());
             tvDeviceType.setText(device.getTypeDisplayName());
 
@@ -97,25 +84,10 @@ public class AudioOutputAdapter extends RecyclerView.Adapter<AudioOutputAdapter.
 
             DesignTokens tokens = MorphismThemeManager.getInstance().getCurrentTokens();
             if (tokens != null) {
-                if (device.isCurrent()) {
-                    tvDeviceName.setTextColor(tokens.getReadableAccentColor());
-                    tvDeviceType.setTextColor(tokens.getReadableAccentColor());
-                    ivDeviceIcon.setColorFilter(tokens.getAccentColor());
-                    ivSelectedCheck.setVisibility(View.VISIBLE);
-                    ivSelectedCheck.setColorFilter(tokens.getAccentColor());
-                    container.setBackground(tokens.createSurfaceVariantDrawable(itemView.getContext()));
-                } else {
-                    tvDeviceName.setTextColor(tokens.getTextPrimaryColor());
-                    tvDeviceType.setTextColor(tokens.getTextSecondaryColor());
-                    ivDeviceIcon.setColorFilter(tokens.getIconSecondaryColor());
-                    ivSelectedCheck.setVisibility(View.GONE);
-                    container.setBackgroundResource(R.drawable.ripple_item);
-                }
-            } else {
-                ivSelectedCheck.setVisibility(device.isCurrent() ? View.VISIBLE : View.GONE);
+                tvDeviceName.setTextColor(tokens.getDialogTextColor());
+                tvDeviceType.setTextColor(tokens.getDialogSecondaryTextColor());
+                ivDeviceIcon.setColorFilter(tokens.getIconSecondaryColor());
             }
-
-            container.setOnClickListener(v -> listener.onDeviceSelected(device));
         }
     }
 }

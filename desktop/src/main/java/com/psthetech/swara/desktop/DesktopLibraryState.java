@@ -19,6 +19,7 @@ final class DesktopLibraryState {
     private final Map<String, List<String>> playlists = new LinkedHashMap<>();
     private String folder;
     private int volume = 85;
+    private double speed = 1;
     private boolean favoritesMerged;
     private JSONObject session;
 
@@ -28,6 +29,8 @@ final class DesktopLibraryState {
             JSONObject data = new JSONObject(Files.readString(file));
             folder = data.optString("folder", null);
             volume = Math.max(0, Math.min(100, data.optInt("volume", 85)));
+            double storedSpeed = data.optDouble("speed", 1);
+            if (storedSpeed >= 0.5 && storedSpeed <= 2) speed = storedSpeed;
             favorites.addAll(strings(data.optJSONArray("favorites")));
             favoritesMerged = data.optBoolean("favoritesMerged");
             session = data.optJSONObject("session");
@@ -51,14 +54,23 @@ final class DesktopLibraryState {
     Map<String, List<String>> playlists() { return playlists; }
     String folder() { return folder; }
     int volume() { return volume; }
+    double speed() { return speed; }
     void folder(Path path) { folder = path.toString(); save(); }
     void volume(int value) { volume = value; save(); }
+    boolean speed(double value) { speed = value; return save(); }
 
     boolean favoritesMerged() { return favoritesMerged; }
     void favoritesMerged(boolean value) { favoritesMerged = value; save(); }
     /** The queue as it was last left, or null. */
     JSONObject session() { return session; }
-    void session(JSONObject value) { session = value; save(); }
+    boolean session(JSONObject value) { session = value; return save(); }
+
+    boolean addImportedPlaylist(String name, List<String> tracks) {
+        if (playlists.putIfAbsent(name, tracks) != null) return false;
+        if (save()) return true;
+        playlists.remove(name);
+        return false;
+    }
 
     void played(String key) {
         recent.remove(key);
@@ -67,13 +79,13 @@ final class DesktopLibraryState {
         save();
     }
 
-    void save() {
+    boolean save() {
         Path temp = null;
         try {
             Files.createDirectories(file.getParent());
             temp = Files.createTempFile(file.getParent(), "library-", ".json");
             Files.writeString(temp, new JSONObject().put("folder", folder).put("favorites", favorites)
-                    .put("recent", recent).put("playlists", playlists).put("volume", volume)
+                    .put("recent", recent).put("playlists", playlists).put("volume", volume).put("speed", speed)
                     .put("favoritesMerged", favoritesMerged).put("session", session).toString(2));
             try {
                 Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
@@ -81,8 +93,10 @@ final class DesktopLibraryState {
             } catch (java.nio.file.AtomicMoveNotSupportedException e) {
                 Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             }
+            return true;
         } catch (IOException ignored) {
             if (temp != null) try { Files.deleteIfExists(temp); } catch (IOException ignoredCleanup) { }
+            return false;
         }
     }
 }

@@ -159,6 +159,26 @@ class Batcher:
         return x, y
 
 
+class _Batches(torch.utils.data.IterableDataset):
+    """One epoch of batches split over worker processes, each drawing with its own seed."""
+
+    def __init__(self, batcher: Batcher, size: int, steps: int, seed: int):
+        self.batcher, self.size, self.steps, self.seed = batcher, size, steps, seed
+
+    def __iter__(self):
+        info = torch.utils.data.get_worker_info()
+        k, n = (info.id, info.num_workers) if info else (0, 1)
+        if info:
+            self.batcher.rng = np.random.default_rng([self.seed, k])
+        for _ in range(k, self.steps, n):
+            yield self.batcher.batch(self.size)
+
+
+def _epoch(batcher: Batcher, tc: dict, epoch: int):
+    data = _Batches(batcher, int(tc["batch_size"]), int(tc["steps_per_epoch"]), 1000 + epoch)
+    return torch.utils.data.DataLoader(data, batch_size=None, num_workers=int(tc.get("workers", 0)))
+
+
 @torch.no_grad()
 def mine_hard_negatives(model: WakeNet, batcher: Batcher, n_keep: int, n_candidates: int,
                         chunk: int = 128) -> list[np.ndarray]:
@@ -167,7 +187,8 @@ def mine_hard_negatives(model: WakeNet, batcher: Batcher, n_keep: int, n_candida
     wins = [batcher.negative_window() for _ in range(n_candidates)]
     scores = []
     for i in range(0, len(wins), chunk):
-        scores.append(model(torch.from_numpy(np.stack(wins[i:i + chunk]))).cpu().numpy())
+        x = torch.from_numpy(np.stack(wins[i:i + chunk]))
+        scores.append(model(x.to(next(model.parameters()).device)).cpu().numpy())
     scores = np.concatenate(scores)
     top = np.argsort(-scores, kind="stable")[:n_keep]
     return [wins[i] for i in top]
@@ -196,8 +217,7 @@ def train(cfg: dict, out_dir: str, device: str = "cpu", seed: int | None = None,
     for epoch in range(int(tc["epochs"])):
         model.train()
         total = 0.0
-        for _ in range(int(tc["steps_per_epoch"])):
-            x, y = train_b.batch(int(tc["batch_size"]))
+        for x, y in _epoch(train_b, tc, epoch):
             loss = torch.nn.functional.binary_cross_entropy_with_logits(model.logits(x.to(device)), y.to(device))
             opt.zero_grad()
             loss.backward()

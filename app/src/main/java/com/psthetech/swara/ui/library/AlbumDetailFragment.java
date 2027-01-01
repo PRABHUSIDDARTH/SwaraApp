@@ -18,6 +18,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.bumptech.glide.Glide;
 import com.psthetech.swara.R;
 import com.psthetech.swara.domain.model.Song;
+import com.psthetech.swara.ui.selection.SongSelection;
 import com.psthetech.swara.ui.adapter.SongAdapter;
 import com.psthetech.swara.ui.viewmodel.FavoritesViewModel;
 import com.psthetech.swara.ui.viewmodel.LibraryViewModel;
@@ -73,6 +74,9 @@ public class AlbumDetailFragment extends Fragment implements SongAdapter.Listene
         songAdapter = new SongAdapter(this);
         recyclerView.setLayoutManager(new LinearLayoutManager(getContext()));
         recyclerView.setAdapter(songAdapter);
+        SongSelection selection = new SongSelection(this,
+                () -> songAdapter.getCurrentList(), () -> songAdapter.notifyDataSetChanged());
+        songAdapter.setSelection(selection, true);
 
         View btnPlayAll = view.findViewById(R.id.btnPlayAll);
         if (btnPlayAll != null) {

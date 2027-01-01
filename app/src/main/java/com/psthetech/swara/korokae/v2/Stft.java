@@ -2,6 +2,8 @@ package com.psthetech.swara.korokae.v2;
 
 import com.psthetech.swara.vibe.dsp.Fft;
 
+import java.util.Arrays;
+
 /**
  * STFT / iSTFT for Korokae v2. Mirrors {@code ml/korokae_v2/korokae_v2/dsp.py} exactly:
  * sqrt-periodic-Hann analysis and synthesis windows, N_FFT 2048, hop 512, PAD = 1536 zeros on
@@ -34,11 +36,23 @@ public final class Stft {
         return (need - N_FFT + HOP - 1) / HOP + 1;
     }
 
+    /** Scratch buffers for one thread, so a whole song needs no per-window allocation. */
+    static final class Workspace {
+        final double[] re = new double[N_FFT];
+        final double[] im = new double[N_FFT];
+        double[] acc = new double[0];
+    }
+
     /** Samples {@code [0, length)} of {@code mono} -> {@code outRe/outIm[BINS * frameCount]}. */
     public static void forward(float[] mono, int length, float[] outRe, float[] outIm) {
+        forward(mono, length, outRe, 0, outIm, 0, new Workspace());
+    }
+
+    static void forward(float[] mono, int length, float[] outRe, int reOffset, float[] outIm,
+                        int imOffset, Workspace ws) {
         int frames = frameCount(length);
-        double[] re = new double[N_FFT];
-        double[] im = new double[N_FFT];
+        double[] re = ws.re;
+        double[] im = ws.im;
         for (int t = 0; t < frames; t++) {
             int origin = t * HOP - PAD; // index into mono of frame sample 0
             for (int n = 0; n < N_FFT; n++) {
@@ -48,28 +62,35 @@ public final class Stft {
             }
             Fft.transform(re, im);
             for (int b = 0; b < BINS; b++) {
-                outRe[b * frames + t] = (float) re[b];
-                outIm[b * frames + t] = (float) im[b];
+                outRe[reOffset + b * frames + t] = (float) re[b];
+                outIm[imOffset + b * frames + t] = (float) im[b];
             }
         }
     }
 
     /** Inverse of {@link #forward}: writes {@code length} samples to {@code outMono}. */
     public static void inverse(float[] specRe, float[] specIm, int frames, int length, float[] outMono) {
+        inverse(specRe, 0, specIm, 0, frames, length, outMono, new Workspace());
+    }
+
+    static void inverse(float[] specRe, int reOffset, float[] specIm, int imOffset, int frames,
+                        int length, float[] outMono, Workspace ws) {
         int padded = (frames - 1) * HOP + N_FFT;
-        double[] acc = new double[padded];
-        double[] re = new double[N_FFT];
-        double[] im = new double[N_FFT];
+        if (ws.acc.length != padded) ws.acc = new double[padded];
+        double[] acc = ws.acc;
+        Arrays.fill(acc, 0.0);
+        double[] re = ws.re;
+        double[] im = ws.im;
         for (int t = 0; t < frames; t++) {
             // Conjugate of the Hermitian-extended spectrum; forward FFT; conjugate; / N.
             for (int b = 0; b < BINS; b++) {
-                re[b] = specRe[b * frames + t];
-                im[b] = -specIm[b * frames + t];
+                re[b] = specRe[reOffset + b * frames + t];
+                im[b] = -specIm[imOffset + b * frames + t];
             }
             for (int b = BINS; b < N_FFT; b++) {
                 int m = N_FFT - b;
-                re[b] = specRe[m * frames + t];
-                im[b] = specIm[m * frames + t];
+                re[b] = specRe[reOffset + m * frames + t];
+                im[b] = specIm[imOffset + m * frames + t];
             }
             Fft.transform(re, im);
             int origin = t * HOP;

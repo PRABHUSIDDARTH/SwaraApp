@@ -30,8 +30,10 @@ public final class PhoneticKey {
     @NonNull
     public static String of(@Nullable String input) {
         if (input == null) return "";
-        if (Build.VERSION.SDK_INT >= 29 && input.codePoints().anyMatch(cp -> cp >= 0x0900 && cp <= 0x0DFF)) {
-            input = IndicTransliteration.toLatin(input);
+        // Our own speller on every version: Android's keeps vowels nobody says ("arijita simha").
+        if (IndicLatin.containsIndic(input)) input = IndicLatin.toLatin(input);
+        if (Build.VERSION.SDK_INT >= 29 && input.codePoints().anyMatch(cp -> cp >= 0x0D80 && cp <= 0x0DFF)) {
+            input = SinhalaTransliteration.toLatin(input);
         }
         String s = Normalizer.normalize(input, Normalizer.Form.NFD);
         s = MARKS.matcher(s).replaceAll("");
@@ -53,8 +55,42 @@ public final class PhoneticKey {
         return key == null ? "" : key.replace(" ", "");
     }
 
+    /**
+     * Key with sounds that Tamil script does not tell apart merged (k/g, t/d, p/b, ch/s/j), for
+     * comparing when either side was written in Tamil.
+     */
+    @NonNull
+    static String merged(@NonNull String key) {
+        return key.replace('g', 'k').replace('d', 't').replace('b', 'p').replace('f', 'p')
+                .replace('c', 's').replace('j', 's');
+    }
+
+    /**
+     * Only the consonants, as an English recogniser confuses them: it writes "Aadukalam" as "odd
+     * column". Starts with "a" when the name starts with a vowel. For a "did you mean", not proof.
+     */
+    @NonNull
+    static String consonants(@Nullable String input) {
+        if (input == null) return "";
+        String s = IndicLatin.containsIndic(input) ? IndicLatin.toLatin(input) : input;
+        s = MARKS.matcher(Normalizer.normalize(s, Normalizer.Form.NFD)).replaceAll("");
+        s = NON_ALPHA.matcher(s.toLowerCase(Locale.ROOT)).replaceAll("").trim();
+        s = s.replaceAll("mn\\b", "m").replaceAll("\\bkn", "n");
+        s = SPACES.matcher(s).replaceAll("");
+        if (s.isEmpty()) return "";
+        s = s.replace("zh", "l").replace("sh", "s").replace("ch", "s").replace("ph", "p")
+                .replaceAll("c(?=[eiy])", "s").replace('c', 'k').replace('q', 'k').replace("x", "ks")
+                .replace('z', 's').replace('j', 's').replace('w', 'v').replace('g', 'k').replace('d', 't')
+                .replace('b', 'p').replace('f', 'p');
+        s = s.replaceAll("^h+", "");
+        if (s.isEmpty()) return "";
+        boolean vowel = "aeiou".indexOf(s.charAt(0)) >= 0;
+        s = DOUBLED.matcher(s.replaceAll("[aeiouyh]", "")).replaceAll("$1");
+        return vowel ? "a" + s : s;
+    }
+
     @RequiresApi(29)
-    private static final class IndicTransliteration {
+    private static final class SinhalaTransliteration {
         private static final ThreadLocal<android.icu.text.Transliterator> LATIN =
                 ThreadLocal.withInitial(() -> android.icu.text.Transliterator.getInstance("Any-Latin"));
 

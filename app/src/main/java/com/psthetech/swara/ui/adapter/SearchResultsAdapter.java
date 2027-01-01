@@ -64,6 +64,7 @@ public class SearchResultsAdapter extends RecyclerView.Adapter<RecyclerView.View
     private long currentPlayingSongId = -1;
     private java.util.Set<Long> favoriteSongIds = new java.util.HashSet<>();
     private PlaylistArtworkStore playlistArtworkStore;
+    @androidx.annotation.Nullable private com.psthetech.swara.ui.selection.SongSelection selection;
 
     public SearchResultsAdapter(@NonNull Listener listener) {
         this.listener = listener;
@@ -71,6 +72,19 @@ public class SearchResultsAdapter extends RecyclerView.Adapter<RecyclerView.View
 
     public void setPlaylistArtworkStore(PlaylistArtworkStore playlistArtworkStore) {
         this.playlistArtworkStore = playlistArtworkStore;
+    }
+
+    public void setSelection(@NonNull com.psthetech.swara.ui.selection.SongSelection selection) {
+        this.selection = selection;
+    }
+
+    /** Song rows currently shown, for "Select all". */
+    public List<Song> songs() {
+        List<Song> out = new ArrayList<>();
+        for (Object item : items) {
+            if (item instanceof Song) out.add((Song) item);
+        }
+        return out;
     }
 
     public void setCurrentPlayingSongId(long songId) {
@@ -156,7 +170,8 @@ public class SearchResultsAdapter extends RecyclerView.Adapter<RecyclerView.View
         } else if (holder instanceof SongHolder && item instanceof Song) {
             Song song = (Song) item;
             boolean isPlaying = (currentPlayingSongId != -1 && song.getId() == currentPlayingSongId);
-            ((SongHolder) holder).bind(song, isPlaying, favoriteSongIds.contains(song.getId()), listener, ctx);
+            ((SongHolder) holder).bind(song, isPlaying, favoriteSongIds.contains(song.getId()), listener,
+                    selection, ctx);
         } else if (holder instanceof AlbumHolder && item instanceof Album) {
             ((AlbumHolder) holder).bind((Album) item, listener, ctx);
         } else if (holder instanceof ArtistHolder && item instanceof Artist) {
@@ -169,6 +184,7 @@ public class SearchResultsAdapter extends RecyclerView.Adapter<RecyclerView.View
     @Override
     public void onViewRecycled(@NonNull RecyclerView.ViewHolder holder) {
         super.onViewRecycled(holder);
+        holder.itemView.setForeground(null);
         holder.itemView.setScaleX(1.0f);
         holder.itemView.setScaleY(1.0f);
         holder.itemView.setAlpha(1.0f);
@@ -213,7 +229,7 @@ public class SearchResultsAdapter extends RecyclerView.Adapter<RecyclerView.View
             com.psthetech.swara.ui.theme.DesignTokens tokens =
                     com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance().getCurrentTokens();
             if (tokens != null) {
-                tvHeader.setTextColor(tokens.getAccentColor());
+                tvHeader.setTextColor(tokens.getReadableAccentColor());
             }
         }
     }
@@ -234,9 +250,15 @@ public class SearchResultsAdapter extends RecyclerView.Adapter<RecyclerView.View
             ivMore     = v.findViewById(R.id.ivMore);
         }
 
-        void bind(Song song, boolean isPlaying, boolean isFavorite, Listener listener, Context ctx) {
+        void bind(Song song, boolean isPlaying, boolean isFavorite, Listener listener,
+                  com.psthetech.swara.ui.selection.SongSelection selection, Context ctx) {
             tvTitle.setText(song.getTitle());
-            tvSubtitle.setText(song.getArtist() + " • " + song.getFormattedDuration());
+            String album = song.getAlbum();
+            String subtitle = song.getArtist();
+            if (album != null && !album.trim().isEmpty() && !album.equalsIgnoreCase("unknown")) {
+                subtitle += " • " + album.trim();
+            }
+            tvSubtitle.setText(subtitle + " • " + song.getFormattedDuration());
             tvTitle.setTypeface(null, isPlaying ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
             ArtworkHelper.loadSongArt(ctx, song, ivArtwork);
 
@@ -255,7 +277,18 @@ public class SearchResultsAdapter extends RecyclerView.Adapter<RecyclerView.View
             itemView.setOnClickListener(v -> listener.onSongClick(song));
             if (ivMore != null) {
                 ivMore.setOnClickListener(v -> SongMenuHelper.show(ctx, ivMore, song, isFavorite,
-                        /* showRemoveFromPlaylist */ false, listener));
+                        /* showRemoveFromPlaylist */ false, listener, selection));
+            }
+            if (selection != null) {
+                selection.decorate(itemView, song);
+                boolean picking = selection.isActive();
+                if (ivMore != null) ivMore.setVisibility(picking ? View.INVISIBLE : View.VISIBLE);
+                if (picking) itemView.setOnClickListener(v -> selection.toggle(song));
+                itemView.setOnLongClickListener(v -> {
+                    if (selection.isActive()) selection.toggle(song);
+                    else selection.start(song);
+                    return true;
+                });
             }
         }
 

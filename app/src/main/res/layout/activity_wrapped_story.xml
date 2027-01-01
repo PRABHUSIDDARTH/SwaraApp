@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/storyRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -17,6 +18,33 @@
         android:layout_gravity="center"
         android:indeterminateTint="#FFFFFF" />
 
+    <LinearLayout
+        android:id="@+id/storyStatusPanel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/storyStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite"
+            android:gravity="center"
+            android:textAppearance="?attr/textAppearanceBodyLarge"
+            android:textColor="#FFFFFF" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnStoryRetry"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/wrapped_retry" />
+    </LinearLayout>
+
     <ImageButton
         android:id="@+id/btnStoryClose"
         android:layout_width="48dp"
@@ -27,39 +55,104 @@
         android:background="@drawable/ripple_circle"
         android:contentDescription="@string/wrapped_close"
         android:src="@drawable/ic_close"
-        app:tint="#FFFFFF"
-        xmlns:app="http://schemas.android.com/apk/res-auto" />
+        app:tint="#FFFFFF" />
 
     <LinearLayout
-        android:id="@+id/storyActions"
+        android:id="@+id/storyControls"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom|end"
-        android:layout_marginEnd="16dp"
-        android:layout_marginBottom="64dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginBottom="48dp"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnStoryVideo"
+        <LinearLayout
+            android:id="@+id/storyNavigation"
             android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:layout_marginEnd="8dp"
-            android:text="@string/wrapped_save_video"
-            android:textColor="#160A26"
-            android:visibility="gone"
-            app:backgroundTint="#FFFFFF"
-            app:cornerRadius="24dp"
-            xmlns:app="http://schemas.android.com/apk/res-auto" />
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
 
-        <ImageButton
-            android:id="@+id/btnStoryShare"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="@drawable/bg_play_button"
-            android:contentDescription="@string/wrapped_share_slide"
-            android:src="@drawable/ic_share"
-            app:tint="#160A26"
-            xmlns:app="http://schemas.android.com/apk/res-auto" />
+            <ImageButton
+                android:id="@+id/btnStoryPrevious"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/bg_play_button"
+                android:contentDescription="@string/wrapped_previous_chapter"
+                android:src="@drawable/ic_skip_prev"
+                app:tint="#160A26" />
+
+            <ImageButton
+                android:id="@+id/btnStoryPause"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginHorizontal="8dp"
+                android:background="@drawable/bg_play_button"
+                android:contentDescription="@string/wrapped_pause_story"
+                android:src="@drawable/ic_pause"
+                app:tint="#160A26" />
+
+            <ImageButton
+                android:id="@+id/btnStoryNext"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/bg_play_button"
+                android:contentDescription="@string/wrapped_next_chapter"
+                android:src="@drawable/ic_skip_next"
+                app:tint="#160A26" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/storyActions"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnStoryChapters"
+                style="@style/Widget.Swara.Button.Ghost"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginEnd="8dp"
+                android:text="@string/wrapped_chapters"
+                android:textColor="#FFF8F1"
+                android:visibility="gone"
+                app:strokeColor="#A6FFF8F1" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnStoryDetails"
+                style="@style/Widget.Swara.Button.Ghost"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginEnd="8dp"
+                android:text="@string/wrapped_details"
+                android:textColor="#FFF8F1"
+                android:visibility="gone"
+                app:strokeColor="#A6FFF8F1" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnStoryVideo"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginEnd="8dp"
+                android:text="@string/wrapped_save_video"
+                android:textColor="#160A26"
+                android:visibility="gone"
+                app:backgroundTint="#FFFFFF"
+                app:cornerRadius="24dp" />
+
+            <ImageButton
+                android:id="@+id/btnStoryShare"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/bg_play_button"
+                android:contentDescription="@string/wrapped_share_slide"
+                android:src="@drawable/ic_share"
+                app:tint="#160A26" />
+        </LinearLayout>
     </LinearLayout>
 </FrameLayout>

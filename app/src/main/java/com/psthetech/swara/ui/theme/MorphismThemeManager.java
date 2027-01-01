@@ -11,6 +11,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatDelegate;
+import androidx.appcompat.app.AlertDialog;
 import androidx.annotation.Nullable;
 import androidx.core.view.ViewCompat;
 import androidx.lifecycle.LiveData;
@@ -20,6 +21,7 @@ import com.google.android.material.navigation.NavigationBarView;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.shape.CornerFamily;
 import com.google.android.material.shape.ShapeAppearanceModel;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.psthetech.swara.data.preference.ThemePreferences;
 import com.psthetech.swara.domain.model.ColorTheme;
 import com.psthetech.swara.domain.model.MorphismStyle;
@@ -51,7 +53,13 @@ public class MorphismThemeManager {
     }
 
     public synchronized void init(Context context) {
-        if (this.appContext != null) return;
+        if (this.appContext != null) {
+            DesignTokens current = designTokensLiveData.getValue();
+            if (current != null && current.isNightMode() != isNightMode(context, preferences.getThemeMode())) {
+                refreshTokens(context);
+            }
+            return;
+        }
         this.appContext = context.getApplicationContext();
         this.preferences = new ThemePreferences(appContext);
 
@@ -253,7 +261,7 @@ public class MorphismThemeManager {
             );
             til.setBoxStrokeColorStateList(strokeStateList);
             til.setBoxBackgroundColor(tokens.getSearchBackgroundColor());
-            til.setHintTextColor(ColorStateList.valueOf(tokens.getAccentColor()));
+            til.setHintTextColor(ColorStateList.valueOf(tokens.getReadableAccentColor()));
             til.setDefaultHintTextColor(ColorStateList.valueOf(tokens.getSearchHintColor()));
             if (til.getStartIconDrawable() != null) {
                 til.setStartIconTintList(ColorStateList.valueOf(tokens.getIconSecondaryColor()));
@@ -269,8 +277,43 @@ public class MorphismThemeManager {
     /**
      * Creates a MaterialAlertDialogBuilder respecting the current theme.
      */
-    public static com.google.android.material.dialog.MaterialAlertDialogBuilder createDialogBuilder(Context context) {
-        return new com.google.android.material.dialog.MaterialAlertDialogBuilder(context);
+    public static MaterialAlertDialogBuilder createDialogBuilder(Context context) {
+        DesignTokens tokens = getInstance().getCurrentTokens();
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context) {
+            @Override
+            public AlertDialog create() {
+                AlertDialog dialog = super.create();
+                if (tokens == null || dialog.getWindow() == null) return dialog;
+                View decor = dialog.getWindow().getDecorView();
+                decor.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                    @Override
+                    public void onLayoutChange(View view, int l, int t, int r, int b,
+                                               int oldL, int oldT, int oldR, int oldB) {
+                        view.removeOnLayoutChangeListener(this);
+                        TextView title = dialog.findViewById(androidx.appcompat.R.id.alertTitle);
+                        TextView message = dialog.findViewById(android.R.id.message);
+                        if (title != null) title.setTextColor(tokens.getTextPrimaryColor());
+                        if (message != null) message.setTextColor(tokens.getTextSecondaryColor());
+                        int[] buttons = {AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE,
+                                AlertDialog.BUTTON_NEUTRAL};
+                        for (int button : buttons) {
+                            TextView action = dialog.getButton(button);
+                            if (action != null) action.setTextColor(new ColorStateList(
+                                    new int[][]{{-android.R.attr.state_enabled}, {}},
+                                    new int[]{tokens.getTextTertiaryColor(), tokens.getReadableAccentColor()}));
+                        }
+                    }
+                });
+                return dialog;
+            }
+        };
+        if (tokens != null
+                && builder.getBackground() instanceof com.google.android.material.shape.MaterialShapeDrawable) {
+            com.google.android.material.shape.MaterialShapeDrawable background =
+                    (com.google.android.material.shape.MaterialShapeDrawable) builder.getBackground();
+            background.setFillColor(ColorStateList.valueOf(tokens.getSurfaceElevatedColor()));
+        }
+        return builder;
     }
 
     /**

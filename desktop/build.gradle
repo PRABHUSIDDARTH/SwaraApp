@@ -17,8 +17,10 @@ sourceSets.main.java {
 }
 sourceSets.main.java.srcDir '../shared/src/main/java'
 sourceSets.main.java.include 'com/psthetech/swara/lan/**'
+sourceSets.main.java.include 'com/psthetech/swara/playlistimport/**'
 
 dependencies {
+    compileOnly 'androidx.annotation:annotation-jvm:1.9.1'
     implementation 'com.github.hypfvieh:dbus-java-core:5.2.0'
     implementation 'com.github.hypfvieh:dbus-java-transport-native-unixsocket:5.2.0'
     implementation 'org.slf4j:slf4j-nop:2.0.17'
@@ -32,6 +34,8 @@ sourceSets.main.java.include 'com/psthetech/swara/voice/intent/**',
         'com/psthetech/swara/voice/audio/CommandRecorder.java', 'com/psthetech/swara/voice/audio/EnergyVad.java',
         'com/psthetech/swara/voice/stt/SpeechToText.java', 'com/psthetech/swara/voice/stt/WhisperFeatures.java',
         'com/psthetech/swara/voice/stt/WhisperStt.java'
+sourceSets.main.java.include 'com/psthetech/swara/voice/audio/SpeechDetector.java',
+        'com/psthetech/swara/voice/match/IndicLatin.java'
 
 tasks.named('processResources') {
     from('../app/src/main/assets/models') {
@@ -41,4 +45,8 @@ tasks.named('processResources') {
     from('../app/src/main/assets/voice/whisper') {
         into 'voice/whisper'
     }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
 }

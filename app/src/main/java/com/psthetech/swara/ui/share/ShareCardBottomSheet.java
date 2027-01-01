@@ -89,14 +89,6 @@ public class ShareCardBottomSheet extends BottomSheetDialogFragment {
         super.onViewCreated(view, savedInstanceState);
         float density = getResources().getDisplayMetrics().density;
 
-        // Dark material, consistent with Now Playing; only top corners rounded.
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.rgb(28, 28, 30));
-        float r = 14f * density;
-        bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
-        view.setBackground(bg);
-        ((TextView) view.findViewById(R.id.tvShareCardTitle)).setTextColor(Color.WHITE);
-
         ivPreview = view.findViewById(R.id.ivCardPreview);
         ivPreview.setShapeAppearanceModel(ShapeAppearanceModel.builder()
                 .setAllCornerSizes(16f * density).build());
@@ -114,10 +106,32 @@ public class ShareCardBottomSheet extends BottomSheetDialogFragment {
         addTarget(targets, R.drawable.ic_share_card, getString(R.string.share_card_ig_story), 0xFFE1306C, this::toInstagramStory);
         addTarget(targets, R.drawable.ic_share, getString(R.string.share_card_ig_message), 0xFF833AB4, this::toInstagram);
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            addTarget(targets, R.drawable.ic_download, getString(R.string.share_card_save), 0xFF3A3A3C, this::saveToGallery);
+            addTarget(targets, R.drawable.ic_download, getString(R.string.share_card_save), Color.TRANSPARENT, this::saveToGallery);
         }
-        addTarget(targets, R.drawable.ic_more_vert, getString(R.string.share_card_more), 0xFF3A3A3C, this::toChooser);
+        addTarget(targets, R.drawable.ic_more_vert, getString(R.string.share_card_more), Color.TRANSPARENT, this::toChooser);
 
+        com.psthetech.swara.ui.theme.MorphismThemeManager.getInstance().getDesignTokens()
+                .observe(getViewLifecycleOwner(), tokens -> {
+                    if (tokens == null) return;
+                    GradientDrawable bg = new GradientDrawable();
+                    bg.setColor(tokens.getSurfaceElevatedColor());
+                    float r = tokens.getCornerRadiusDp() * density;
+                    bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+                    view.setBackground(bg);
+                    ((TextView) view.findViewById(R.id.tvShareCardTitle)).setTextColor(tokens.getTextPrimaryColor());
+                    progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(
+                            tokens.getReadableAccentColor()));
+                    for (int i = 0; i < targets.getChildCount(); i++) {
+                        LinearLayout target = (LinearLayout) targets.getChildAt(i);
+                        ImageView glyph = (ImageView) target.getChildAt(0);
+                        TextView label = (TextView) target.getChildAt(1);
+                        label.setTextColor(tokens.getTextSecondaryColor());
+                        if (Color.TRANSPARENT == (int) target.getTag()) {
+                            ((GradientDrawable) glyph.getBackground()).setColor(tokens.getSurfaceVariantColor());
+                            glyph.setColorFilter(tokens.getIconPrimaryColor());
+                        }
+                    }
+                });
         loadArtworkAndRender(song);
     }
 
@@ -131,6 +145,7 @@ public class ShareCardBottomSheet extends BottomSheetDialogFragment {
         item.setClickable(true);
         item.setFocusable(true);
         item.setContentDescription(label);
+        item.setTag(color);
 
         ImageView iv = new ImageView(requireContext());
         int size = (int) (58 * d);
@@ -140,13 +155,14 @@ public class ShareCardBottomSheet extends BottomSheetDialogFragment {
         circle.setColor(color);
         iv.setBackground(circle);
         iv.setImageResource(icon);
-        iv.setColorFilter(Color.WHITE);
+        iv.setColorFilter(color == Color.TRANSPARENT
+                || androidx.core.graphics.ColorUtils.calculateContrast(Color.WHITE, color) >= 4.5
+                ? Color.WHITE : Color.BLACK);
         iv.setScaleType(ImageView.ScaleType.CENTER);
         iv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
 
         TextView tv = new TextView(requireContext());
         tv.setText(label);
-        tv.setTextColor(Color.argb(200, 255, 255, 255));
         tv.setTextSize(12f);
         tv.setGravity(Gravity.CENTER);
         tv.setMaxLines(2);

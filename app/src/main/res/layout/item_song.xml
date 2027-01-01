@@ -2,7 +2,8 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="@dimen/song_item_height"
+    android:layout_height="wrap_content"
+    android:minHeight="@dimen/song_item_height"
     android:orientation="horizontal"
     android:padding="@dimen/dp_12"
     android:gravity="center_vertical"
@@ -37,7 +38,7 @@
             android:textColor="@color/swara_text_primary"
             android:textStyle="normal"
             android:fontFamily="sans-serif-medium"
-            android:maxLines="1"
+            android:maxLines="2"
             android:ellipsize="end" />
 
         <TextView

@@ -12,7 +12,10 @@ import java.util.List;
 public class SlidePlanTest {
     private static WrappedStats.Builder rich() {
         WrappedStats.Builder b = new WrappedStats.Builder();
-        b.period = Period.month(2026, 10);
+        b.period = Period.year(2026);
+        b.openingSongId = 1L;
+        b.songs.put(1L, new SongInfo(1L, "Opening", "A", "a", null, -1, 20260101));
+        b.monthMs.addAll(Arrays.asList(5_000_000L, 5_000_000L));
         b.totalMs = 10_000_000;
         b.topSongIds.addAll(Arrays.asList(1L, 2L, 3L));
         b.topArtistKeys.addAll(Arrays.asList("a", "b", "c"));

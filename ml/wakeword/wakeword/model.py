@@ -1,8 +1,8 @@
-"""WakeNet: "hey swara" detector. float32 [B, 16000] audio in [-1, 1] -> float32 [B] probability.
+"""WakeNet: "hey swara" detector. float32 [B, 24000] audio in [-1, 1] -> float32 [B] probability.
 
 The log-mel front end lives inside the module so the Android side feeds raw PCM:
 n_fft 400, hop 160, 40 mels (HTK scale, 0-8 kHz, slaney-free triangular), log(power + 1e-6),
-Hann window, no centring (98 frames per 1 s window). The STFT is a fixed conv1d against a
+Hann window, no centring (148 frames per 1.5 s window). The STFT is a fixed conv1d against a
 real/imag DFT basis, so it exports to ONNX opset 17 as plain Conv/Mul/Add and runs in onnxruntime.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ import torch
 from torch import nn
 
 SR = 16000
-WINDOW = 16000
+WINDOW = 24000
 N_FFT = 400
 HOP = 160
 N_MELS = 40
@@ -62,10 +62,12 @@ class DSBlock(nn.Module):
 
 
 class WakeNet(nn.Module):
-    CHANNELS = (48, 96, 128, 192, 256)
+    SIZES = {"base": (48, 96, 128, 192, 256), "large": (64, 128, 192, 256, 320)}
 
-    def __init__(self):
+    def __init__(self, size: str = "base"):
         super().__init__()
+        self.size = size
+        channels = self.SIZES[size]
         k = torch.arange(N_FFT, dtype=torch.float64)
         win = torch.hann_window(N_FFT, periodic=True, dtype=torch.float64)
         f = torch.arange(N_FREQ, dtype=torch.float64)[:, None]
@@ -75,19 +77,19 @@ class WakeNet(nn.Module):
         # so torch and ONNX stay identical
         self.register_buffer("stft_basis", basis.half()[:, None, :], persistent=False)
         self.register_buffer("mel_fb", torch.from_numpy(mel_filterbank()), persistent=False)
-        self.stem = nn.Sequential(nn.Conv2d(1, 16, 3, stride=(1, 2), padding=1, bias=False),
+        self.stem = nn.Sequential(nn.Conv2d(2, 16, 3, stride=(1, 2), padding=1, bias=False),
                                   nn.BatchNorm2d(16), nn.ReLU())
         # (mel stride, time stride) and time dilation per block: time is downsampled 4x and then
         # dilated 2/4/8, so the temporal receptive field spans > 1 s of the 1 s window ("hey ... swara").
         strides = [(2, 2), (2, 2), (1, 1), (2, 1), (1, 1)]
         dilations = [1, 1, 2, 4, 8]
-        chans = (16,) + self.CHANNELS
+        chans = (16,) + channels
         self.blocks = nn.Sequential(*[DSBlock(chans[i], chans[i + 1], strides[i], dilations[i])
                                       for i in range(5)])
-        self.head = nn.Linear(self.CHANNELS[-1], 1)
+        self.head = nn.Linear(channels[-1], 1)
 
     def features(self, audio: torch.Tensor) -> torch.Tensor:
-        """[B, 16000] -> log-mel [B, 40, 98]."""
+        """[B, 24000] -> log-mel [B, 40, 148]."""
         spec = nn.functional.conv1d(audio[:, None, :], self.stft_basis.float(), stride=HOP)  # [B, 2F, T]
         re, im = spec[:, :N_FREQ], spec[:, N_FREQ:]
         power = re * re + im * im
@@ -95,7 +97,11 @@ class WakeNet(nn.Module):
         return torch.log(mel + LOG_EPS)
 
     def logits(self, audio: torch.Tensor) -> torch.Tensor:
-        x = self.features(audio)[:, None]  # [B, 1, 40, T]
+        return self.classify(self.features(audio))
+
+    def classify(self, mel: torch.Tensor) -> torch.Tensor:
+        # The second channel leaves out what is steady: hum, the microphone's colour, the volume.
+        x = torch.stack([mel / 4 + 1, (mel - mel.mean(2, keepdim=True)) / 2], 1)  # [B, 2, 40, T]
         x = self.blocks(self.stem(x))
         x = x.mean(dim=(2, 3))  # global average pooling
         return self.head(x)[:, 0]
@@ -115,7 +121,7 @@ def receptive_field_frames(model: WakeNet, trials: int = 8) -> int:
     touched = None
     for seed in range(trials):
         g = torch.Generator().manual_seed(seed)
-        x = torch.randn(1, 1, N_MELS, 98, generator=g).requires_grad_(True)
+        x = torch.randn(1, 2, N_MELS, 148, generator=g).requires_grad_(True)
         y = model.blocks(model.stem(x))
         y[0, :, :, y.shape[-1] // 2].sum().backward()
         t = (x.grad.abs().sum(dim=(0, 1, 2)) > 0)
