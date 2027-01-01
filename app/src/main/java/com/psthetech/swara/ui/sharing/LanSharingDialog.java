@@ -43,6 +43,9 @@ public final class LanSharingDialog {
     private boolean openingBatterySettings;
     private static LanLibrary.Peer connectedPc;
     private static volatile boolean transferringOffline;
+    private final java.util.Map<String, Long> catalogDurations = new java.util.HashMap<>();
+    private boolean catalogDetailsLoading;
+    private boolean catalogDetailsLoaded;
 
     public static boolean canPlayOnPc(com.psthetech.swara.ui.viewmodel.PlaybackViewModel playback) {
         var remote = playback.currentSharedTrack();
@@ -460,7 +463,13 @@ public final class LanSharingDialog {
             for (int i = 0; i < tracks.size(); i++) {
                 if (!tracks.get(i).title.toLowerCase(java.util.Locale.ROOT).contains(term)) continue;
                 indices.add(i);
-                rows.add(tracks.get(i).title);
+                LanLibrary.Track track = tracks.get(i);
+                Long duration = catalogDurations.get(track.id);
+                String label = track.title;
+                if (duration != null && duration > 0) {
+                    label += " · " + android.text.format.DateUtils.formatElapsedTime(duration / 1000);
+                }
+                rows.add(label);
             }
             rows.notifyDataSetChanged();
             if (picking) {
@@ -474,6 +483,7 @@ public final class LanSharingDialog {
             @Override public void onTextChanged(CharSequence text, int start, int before, int count) { filter.run(); }
             @Override public void afterTextChanged(android.text.Editable text) {}
         });
+        loadCatalogDurations(peer, catalog, filter);
         if (picking) catalog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(hasSelection(checked));
         list.setOnItemClickListener((parent, row, position, id) -> {
             int index = indices.get(position);
@@ -484,6 +494,32 @@ public final class LanSharingDialog {
                 catalog.dismiss();
                 showTrackActions(peer, tracks.get(index), back);
             }
+        });
+    }
+
+    private void loadCatalogDurations(LanLibrary.Peer peer, AlertDialog catalog, Runnable refresh) {
+        if (catalogDetailsLoading || catalogDetailsLoaded) return;
+        catalogDetailsLoading = true;
+        SwaraApplication.getInstance().getIoExecutor().execute(() -> {
+            java.util.Map<String, Long> durations = new java.util.HashMap<>();
+            try {
+                org.json.JSONObject details = new org.json.JSONObject(peer.details());
+                java.util.Iterator<String> ids = details.keys();
+                while (ids.hasNext()) {
+                    String id = ids.next();
+                    org.json.JSONArray values = details.optJSONArray(id);
+                    if (values != null && values.length() >= 3) durations.put(id, values.optLong(2));
+                }
+            } catch (IOException | org.json.JSONException ignored) {
+                // Older peers can omit details; their title-only catalog remains usable.
+            }
+            main.post(() -> {
+                catalogDetailsLoading = false;
+                catalogDetailsLoaded = true;
+                catalogDurations.putAll(durations);
+                if (closed || child != catalog || !catalog.isShowing()) return;
+                refresh.run();
+            });
         });
     }
 

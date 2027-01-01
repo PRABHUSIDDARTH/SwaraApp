@@ -160,7 +160,12 @@ public final class PhoneSharingService extends Service {
         Map<String, Song> songs = new HashMap<>();
         for (Song song : new MusicRepository(app).loadAllSongsBlocking()) {
             String id = Long.toString(song.getId());
-            catalog.add(new LanLibrary.Track(id, song.getTitle() + " · " + song.getArtist()));
+            String label = song.getTitle() + " · " + song.getArtist();
+            if (song.getAlbum() != null && !song.getAlbum().trim().isEmpty()
+                    && !song.getAlbum().equalsIgnoreCase("unknown")) {
+                label += " · " + song.getAlbum().trim();
+            }
+            catalog.add(new LanLibrary.Track(id, label));
             sources.put(id, ArtworkRepository.getSongUri(song.getId()));
             songs.put(id, song);
         }
